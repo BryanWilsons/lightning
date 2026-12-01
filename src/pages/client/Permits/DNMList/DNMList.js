@@ -11,7 +11,7 @@ import {
   MapPin,
   ChevronLeft,
   ChevronRight,
-  AlertTriangle,
+  TriangleAlert ,
   CheckCircle2,
   Upload,
   ChevronsRight,
@@ -587,7 +587,7 @@ const handleCsvImport = (importedSeeds, mode = 'add') => {
             <>
               {incompleteCount > 0 && (
                 <div className="suppression-incomplete-banner">
-                  <AlertTriangle size={16} />
+                  <TriangleAlert  size={16} />
                   <span>
                     {incompleteCount}{' '}
                     {incompleteCount === 1 ? 'record needs' : 'records need'}{' '}

@@ -28,7 +28,7 @@ const [isProcessing, setIsProcessing] = useState(false);
 
   const { user,heroku } = useAuth();
 
-
+const [isSyncing, setIsSyncing] = useState(false);
 const [actionLoadingId, setActionLoadingId] = useState(null);
 
 
@@ -75,43 +75,6 @@ await axios.delete(`${heroku}/usps/delete-campaign`, {
   }
 };
 
-// const handleCampaignAction = async (campaign) => {
-//   const isActive = campaign.status === 'Active';
-//   const action = isActive ? 'cancel' : 'delete';
-
-//   if (!window.confirm(`Are you sure you want to ${action} "${campaign.campaignTitle}"?`)) {
-//     return;
-//   }
-
-//   try {
-//     console.log( campaign.campaignID)
-//     setActionLoadingId(campaign.campaignID);
-//   let r = {campaignID: campaign.campaignID}
-//   console.log(r)
-//    await axios.delete(`${heroku}/usps/delete-campaign`, {
-//   data: { campaignID: campaign.campaignID },
-// });
-// await refetchCampaigns({ silent: true });
-//     toast.success(
-//       isActive ? 'Campaign cancelled successfully' : 'Campaign deleted successfully'
-//     );
-
-//     // Refresh the list, then go back to the dashboard
-//     // refetchCampaigns?.();   // if your CampaignContext exposes one
-//     navigate('/informed');
-//   } catch (error) {
-//     console.error(
-//       `USPS ${action} failed:`,
-//       JSON.stringify(error.response?.data || error.message, null, 2)
-//     );
-//     toast.error(
-//       error.response?.data?.details?.error?.errors?.[0]?.message ||
-//         `Failed to ${action} campaign`
-//     );
-//   } finally {
-//     setActionLoadingId(null);
-//   }
-// };
 
 useEffect(() => {
   const rawList =
@@ -210,6 +173,32 @@ const filteredCampaigns = (campaigns || []).filter((c) => {
   }
 
 
+
+const handleclick = async () => {
+  try {
+    setIsSyncing(true);
+
+    const response = await axios.post(`${heroku}/usps/sync-campaigns`);
+
+    if (response.data.success) {
+      await refetchCampaigns({ silent: true });
+
+      toast.success("Campaigns synchronized and list refreshed.");
+    }
+
+  } catch (error) {
+    console.error("Campaign sync failed:", error.response?.data || error.message);
+
+    toast.error(
+      error.response?.data?.message ||
+      error.response?.data?.error ||
+      "Campaign synchronization failed."
+    );
+
+  } finally {
+    setIsSyncing(false);
+  }
+};
   
 const ActionButton = ({ campaign, className = '' }) => {
   const isActive = campaign.status === 'ACTIVE';
@@ -252,7 +241,7 @@ if(isLoading) return "Connecting to USPS..."
 
   return (
     <div className="max-w-full mx-auto p-6">
-      {/* Header */}
+      {/* Header */}<button style={{border:'1px solid blue',padding:'0px 10px',borderRadius:'8px'}} onClick={() => handleclick()} >Chris, Testing Sync Link Here. Customers wont see.</button>
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-8">
         <div>
           <h1 className="text-2xl font-bold text-gray-800">Campaign Dashboard</h1>

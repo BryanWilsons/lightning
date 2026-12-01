@@ -604,16 +604,27 @@ if (name === 'targetUrl') {
       let endSerial = '';
       let hasSerialGaps = false;
 
-      if (isA03 || isA01) {
-        startSerial = serialNumbers[0];
-        endSerial = serialNumbers[serialNumbers.length - 1];
-        for (let i = 1; i < serialNumbers.length; i++) {
-          if (Number(serialNumbers[i]) !== Number(serialNumbers[i - 1]) + 1) {
-            hasSerialGaps = true;
-            break;
-          }
-        }
-      }
+if (isA03) {
+  startSerial = serialNumbers[0];
+  endSerial = serialNumbers[serialNumbers.length - 1];
+
+  for (let i = 1; i < serialNumbers.length; i++) {
+    if (Number(serialNumbers[i]) !== Number(serialNumbers[i - 1]) + 1) {
+      hasSerialGaps = true;
+      break;
+    }
+  }
+}
+      // if (isA03 || isA01) {
+      //   startSerial = serialNumbers[0];
+      //   endSerial = serialNumbers[serialNumbers.length - 1];
+      //   for (let i = 1; i < serialNumbers.length; i++) {
+      //     if (Number(serialNumbers[i]) !== Number(serialNumbers[i - 1]) + 1) {
+      //       hasSerialGaps = true;
+      //       break;
+      //     }
+      //   }
+      // }
 
       // if (isA03 && uniqueDuplicateSerials.length > 0) {
       //   toast.warning(
@@ -656,56 +667,56 @@ if (isA03 && uniqueDuplicateSerials.length > 0) {
   return;
 }
 
-if (isA03 && hasSerialGaps) {
-  toast.warning(
-    `Sequential campaigns require consecutive serial numbers. ` +
-    `The detected range is ${startSerial}–${endSerial}, but the list ` +
-    `contains gaps. The CSV list has been cleared.`,
-    { autoClose: false }
-  );
+// if (isA03 && hasSerialGaps) {
+//   toast.warning(
+//     `Sequential campaigns require consecutive serial numbers. ` +
+//     `The detected range is ${startSerial}–${endSerial}, but the list ` +
+//     `contains gaps. The CSV list has been cleared.`,
+//     { autoClose: false }
+//   );
 
-  resetCsvList();
-  return;
-}
+//   resetCsvList();
+//   return;
+// }
 
 
-      if (isA01 && uniqueDuplicateSerials.length > 0) {
-        toast.warning(
-          <div>
-            This A01 campaign contains duplicate serial numbers:
-            <br />
-            {uniqueDuplicateSerials.join(', ')}
-            <br />
-            Please remove duplicate mailpieces from the CSV.
-          </div>,
-          { style: { width: '500px', maxWidth: 'unset' }, autoClose: false, closeButton: true }
-        );
-        return;
-      }
+      // if (isA01 && uniqueDuplicateSerials.length > 0) {
+      //   toast.warning(
+      //     <div>
+      //       This A01 campaign contains duplicate serial numbers:
+      //       <br />
+      //       {uniqueDuplicateSerials.join(', ')}
+      //       <br />
+      //       Please remove duplicate mailpieces from the CSV.
+      //     </div>,
+      //     { style: { width: '500px', maxWidth: 'unset' }, autoClose: false, closeButton: true }
+      //   );
+      //   return;
+      // }
 
-      if (isA01 && !hasSerialGaps && serialNumbers.length > 1) {
-        const confirmed = await confirm({
-          title: 'Sequential barcodes detected',
-          message:
-            `The serial numbers in this file appear sequential:\n\n` +
-            `${startSerial} → ${endSerial} (${serialNumbers.length} pieces)\n\n` +
-            `Non-sequential (A01) campaigns are intended for individual barcodes.\n` +
-            `Do you still want to use A01 with this list?`,
-        });
-        if (!confirmed) {
-          setCsvFileName(null);
-          setCsvResults(null);
-          setFormData((prev) => ({
-            ...prev,
-            csvFile: null,
-            mid: '',
-            serialStart: '',
-            serialEnd: '',
-          }));
-          if (csvInputRef.current) csvInputRef.current.value = '';
-          return;
-        }
-      }
+      // if (isA01 && !hasSerialGaps && serialNumbers.length > 1) {
+      //   const confirmed = await confirm({
+      //     title: 'Sequential barcodes detected',
+      //     message:
+      //       `The serial numbers in this file appear sequential:\n\n` +
+      //       `${startSerial} → ${endSerial} (${serialNumbers.length} pieces)\n\n` +
+      //       `Non-sequential (A01) campaigns are intended for individual barcodes.\n` +
+      //       `Do you still want to use A01 with this list?`,
+      //   });
+      //   if (!confirmed) {
+      //     setCsvFileName(null);
+      //     setCsvResults(null);
+      //     setFormData((prev) => ({
+      //       ...prev,
+      //       csvFile: null,
+      //       mid: '',
+      //       serialStart: '',
+      //       serialEnd: '',
+      //     }));
+      //     if (csvInputRef.current) csvInputRef.current.value = '';
+      //     return;
+      //   }
+      // }
 
       setCsvResults({
         fileName: file.name,
@@ -875,17 +886,17 @@ setManualError('');
     }
 
     // Sequential confirmation only for brand-new lists
-    if (!hasExisting && !hasSerialGaps && serialNumbers.length > 1) {
-      const confirmed = await confirm({
-        title: 'Sequential barcodes detected',
-        message:
-          `The serial numbers appear sequential:\n\n` +
-          `${serialNumbers[0]} → ${serialNumbers[serialNumbers.length - 1]} (${serialNumbers.length} pieces)\n\n` +
-          `Non-sequential (A01) campaigns are intended for individual barcodes.\n` +
-          `Do you still want to use A01 with this list?`,
-      });
-      if (!confirmed) return;
-    }
+    // if (!hasExisting && !hasSerialGaps && serialNumbers.length > 1) {
+    //   const confirmed = await confirm({
+    //     title: 'Sequential barcodes detected',
+    //     message:
+    //       `The serial numbers appear sequential:\n\n` +
+    //       `${serialNumbers[0]} → ${serialNumbers[serialNumbers.length - 1]} (${serialNumbers.length} pieces)\n\n` +
+    //       `Non-sequential (A01) campaigns are intended for individual barcodes.\n` +
+    //       `Do you still want to use A01 with this list?`,
+    //   });
+    //   if (!confirmed) return;
+    // }
 
     const newFileName = hasExisting
       ? csvResults?.fileName.includes('Manual')
@@ -1004,9 +1015,7 @@ const validate = () => {
     newErrors.campaignTitle = 'Campaign title is required';
   }
 
-  if (!formData.campaignCode?.trim()) {
-    newErrors.campaignCode = 'Campaign code is required';
-  }
+
 
   if (!formData.mid?.trim()) {
     newErrors.mid = 'Mailer ID (MID) is required';
@@ -1157,8 +1166,14 @@ const handleSubmit = async (e) => {
     brandDisplayName: formData.brandDisplayName || '',
 customer:user.company?._id,
     // Keep the image fields USPS needs.
-    rideAlong: rideAlongImage || '',
-    replacementImage: representativeImage || '',
+   rideAlong:
+  rideAlongImage === null
+    ? null
+    : rideAlongImage,
+   replacementImage:
+  representativeImage === null
+    ? null
+    : representativeImage,
 
     mailpieceShape:
       formData.mailpieceShape === 'Letter'
@@ -1456,6 +1471,9 @@ customer:user.company?._id,
               )}
             </div>
                   <div className="form-group">
+                    {
+                      formData.campaignCode  && <>
+                    
               <label>
                 Campaign Code <span className="required">*</span>
               </label>
@@ -1471,9 +1489,10 @@ customer:user.company?._id,
               {errors.campaignCode && (
                 <p className="field-error">{errors.campaignCode}</p>
               )}
+              </>}
             </div>
 </div>
-<div className="grid grid-cols-1 md:grid-cols-3 gap-5 mt-6">
+{/* <div className="grid grid-cols-1 md:grid-cols-3 gap-5 mt-6">
    <div className="form-group">
   <label htmlFor="mailpieceShape">
     Mailpiece Shape <span className="required">*</span>
@@ -1525,7 +1544,7 @@ customer:user.company?._id,
               />
               {errors.endDate && <p className="field-error">{errors.endDate}</p>}
             </div>
-          </div>
+          </div> */}
         </section>
 
         {/* ── Campaign Images ──────────────────────────────── */}
@@ -1714,7 +1733,70 @@ customer:user.company?._id,
     <h2>Mailer ID & Serial Range</h2>
   </div>
 
-  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+{/* ROW 2: Mailpiece Shape and Campaign Dates */}
+<div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+
+  <div className="form-group">
+    <label htmlFor="mailpieceShape">
+      Mailpiece Shape <span className="required">*</span>
+    </label>
+
+    <select
+      name="mailpieceShape"
+      id="mailpieceShape"
+      value={formData.mailpieceShape || ''}
+      onChange={handleChange}
+    >
+      <option value="">Select Mailpiece Shape</option>
+      <option value="Letter">Letter</option>
+      <option value="Card">Postcard / Card</option>
+      <option value="Flat">Flat</option>
+    </select>
+
+    {errors.mailpieceShape && (
+      <p className="field-error">{errors.mailpieceShape}</p>
+    )}
+  </div>
+
+  <div className="form-group">
+    <label>
+      Start Date <span className="required">*</span>
+    </label>
+
+    <input
+      type="date"
+      name="startDate"
+      value={formData.startDate || ''}
+      onChange={handleChange}
+      min={getTomorrow()}
+      disabled={formData.status === 'ACTIVE'}
+    />
+
+    {errors.startDate && (
+      <p className="field-error">{errors.startDate}</p>
+    )}
+  </div>
+
+  <div className="form-group">
+    <label>
+      End Date <span className="required">*</span>
+    </label>
+
+    <input
+      type="date"
+      name="endDate"
+      value={formData.endDate || ''}
+      onChange={handleChange}
+      min={formData.startDate || getTomorrow()}
+    />
+
+    {errors.endDate && (
+      <p className="field-error">{errors.endDate}</p>
+    )}
+  </div>
+
+</div>
+  <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-5">
 
     {/* LEFT COLUMN: CSV Upload */}
     <div className="upload-card">
@@ -1809,7 +1891,7 @@ customer:user.company?._id,
     <div className="space-y-6">
 
       {/* ROW 1: Mailer ID and Campaign Type */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-5">
         <div className="form-group">
           <label>
             Mailer ID (MID) <span className="required">*</span>
@@ -1877,8 +1959,61 @@ customer:user.company?._id,
         </div>
       </div>
 
-      {/* ROW 2: Serial Start, Serial End, Piece Count */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+{/* ROW 2: Serial fields only for A03; record count always visible */}
+<div
+  className={`grid grid-cols-1 ${
+    formData.campaignType === 'A03'
+      ? 'sm:grid-cols-3'
+      : 'sm:grid-cols-1'
+  } gap-4`}
+>
+  {formData.campaignType === 'A03' && (
+    <>
+      <div className="form-group">
+        <label>Serial Start</label>
+        <input
+          type="number"
+          name="serialStart"
+          value={formData.serialStart || ''}
+          onChange={handleChange}
+          placeholder="Start serial"
+        />
+        {errors.serialStart && (
+          <p className="field-error">{errors.serialStart}</p>
+        )}
+      </div>
+
+      <div className="form-group">
+        <label>Serial End</label>
+        <input
+          type="number"
+          name="serialEnd"
+          value={formData.serialEnd || ''}
+          onChange={handleChange}
+          placeholder="End serial"
+        />
+        {errors.serialEnd && (
+          <p className="field-error">{errors.serialEnd}</p>
+        )}
+      </div>
+    </>
+  )}
+
+  <div className="form-group">
+    <span className="font-semibold text-slate-600">
+      Number of Records:
+    </span>{' '}
+    <span className="font-bold text-emerald-700">
+      {csvResults
+        ? (csvResults.validMailpieces ??
+           csvResults.mailpieces?.length ??
+           0)
+        : savedRecordCount}
+    </span>
+  </div>
+</div>
+
+      {/* <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="form-group">
           <label>Serial Start</label>
           <input
@@ -1933,7 +2068,7 @@ customer:user.company?._id,
             Calculated from CSV or serial range.
           </p>
         </div>
-      </div>
+      </div> */}
 
       {/* CSV validation summary */}
       {csvResults && (

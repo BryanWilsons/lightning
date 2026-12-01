@@ -4,6 +4,7 @@ import Papa from 'papaparse';
 import { toast } from 'react-toastify';
 import { Upload, FileSpreadsheet, X, CheckCircle } from 'lucide-react';
 
+import './mapper.css'
 const SEED_FIELDS = [
   { value: 'prefix', label: 'Prefix' },
   { value: 'firstName', label: 'First Name', required: true },
@@ -23,7 +24,7 @@ const SEED_FIELDS = [
 const HEADER_ALIASES = {
   prefix: ['prefix', 'pre', 'title'],
   firstName: ['first name', 'firstname', 'first_name', 'fname', 'given name', 'givenname','first'],
-  middleName: ['middle name', 'middlename', 'middle_name', 'mname','middle;'],
+  middleName: ['middle name', 'middlename', 'middle_name', 'mname','middle'],
   lastName: ['last name', 'lastname', 'last_name', 'lname', 'surname', 'family name','last'],
   suffix: ['suffix', 'sfx'],
   company: ['company', 'business', 'organization', 'organisation', 'company name'],
@@ -77,16 +78,20 @@ const autoMapHeaders = (headers) => {
   });
 };
 
-export default function CsvSeedMapper({ onImport, isEdit = false }) {
+export default function CsvSeedMapper({ 
+  onImport,
+  isEdit = false,
+  listName = 'Address List' }) {
   const [fileName, setFileName] = useState('');
   const [headers, setHeaders] = useState([]);
   const [rows, setRows] = useState([]);
   const [mapping, setMapping] = useState([]);
   const [previewIndex, setPreviewIndex] = useState(0);
   const [loading, setLoading] = useState(false);
-
+const [showMapper, setShowMapper] = useState(true);
+const [hasImported, setHasImported] = useState(false);
   const requiredFields = SEED_FIELDS.filter((field) => field.required);
-
+const [editingExistingCsv, setEditingExistingCsv] = useState(false);
   const mappedRequiredFields = useMemo(
     () => mapping.filter((value) => requiredFields.some((field) => field.value === value)),
     [mapping]
@@ -121,7 +126,7 @@ export default function CsvSeedMapper({ onImport, isEdit = false }) {
 
   const handleFile = (file) => {
     if (!file) return;
-
+ 
     if (!file.name.toLowerCase().endsWith('.csv')) {
       toast.error('Please select a CSV file.');
       return;
@@ -183,81 +188,160 @@ export default function CsvSeedMapper({ onImport, isEdit = false }) {
     });
   };
 
-  const handleImport = () => {
-    if (missingMappings.length) {
-      toast.error(
-        `Map these required fields first: ${missingMappings.map((field) => field.label).join(', ')}`
-      );
-      return;
-    }
+const handleImport = (mode = 'add') => {
+  if (missingMappings.length) {
+    toast.error(
+      `Map these required fields first: ${
+        missingMappings.map(field => field.label).join(', ')
+      }`
+    );
+    return;
+  }
 
-    const requiredKeys = requiredFields.map((field) => field.value);
+  const requiredKeys = requiredFields.map(field => field.value);
 
-    const invalidRows = mappedRows
-      .map((seed, index) => ({
-        rowNumber: index + 2,
-        missing: requiredKeys.filter(
-          (key) => !String(seed[key] ?? '').trim()
-        )
-      }))
-      .filter((item) => item.missing.length);
+  const invalidRows = mappedRows
+    .map((seed, index) => ({
+      rowNumber: index + 2,
+      missing: requiredKeys.filter(
+        key => !String(seed[key] ?? '').trim()
+      )
+    }))
+    .filter(item => item.missing.length);
 
-    if (invalidRows.length) {
-      const firstErrors = invalidRows
-        .slice(0, 5)
-        .map((item) => `Row ${item.rowNumber}: ${item.missing.join(', ')}`)
-        .join('; ');
+  if (invalidRows.length) {
+    toast.error(
+      `${invalidRows.length} row(s) are missing required values.`
+    );
+    return;
+  }
 
-      toast.error(
-        `${invalidRows.length} row(s) are missing required values. ${firstErrors}`,
-        { autoClose: 7000 }
-      );
-      return;
-    }
-
-    if (!mappedRows.length) {
-      toast.error('There are no addresses to import.');
-      return;
-    }
-
- onImport(mappedRows);
-clearFile();
-  };
+  if (!mappedRows.length) {
+    toast.error('There are no addresses to import.');
+    return;
+  }
 
 
 
-  const clearFile = () => {
-    setFileName('');
-    setHeaders([]);
-    setRows([]);
-    setMapping([]);
-    setPreviewIndex(0);
-  };
+  const finalMode =
+  mode === 'replace'
+    ? 'replace'
+    : editingExistingCsv
+      ? 'replace'
+      : 'add';
+
+onImport(mappedRows, finalMode, fileName);
+
+setHasImported(true);
+setShowMapper(false);
+setEditingExistingCsv(false);
+
+  toast.success(`${mappedRows.length} addresses imported successfully.`);
+};
+//   const handleImport = () => {
+//     if (missingMappings.length) {
+//       toast.error(
+//         `Map these required fields first: ${missingMappings.map((field) => field.label).join(', ')}`
+//       );
+//       return;
+//     }
+
+//     const requiredKeys = requiredFields.map((field) => field.value);
+
+//     const invalidRows = mappedRows
+//       .map((seed, index) => ({
+//         rowNumber: index + 2,
+//         missing: requiredKeys.filter(
+//           (key) => !String(seed[key] ?? '').trim()
+//         )
+//       }))
+//       .filter((item) => item.missing.length);
+
+//     if (invalidRows.length) {
+//       const firstErrors = invalidRows
+//         .slice(0, 5)
+//         .map((item) => `Row ${item.rowNumber}: ${item.missing.join(', ')}`)
+//         .join('; ');
+
+//       toast.error(
+//         `${invalidRows.length} row(s) are missing required values. ${firstErrors}`,
+//         { autoClose: 7000 }
+//       );
+//       return;
+//     }
+
+//     if (!mappedRows.length) {
+//       toast.error('There are no addresses to import.');
+//       return;
+//     }
+
+//  onImport(mappedRows);
+// clearFile();
+//   };
+
+
+
+const clearFile = () => {
+  setFileName('');
+  setHeaders([]);
+  setRows([]);
+  setMapping([]);
+  setPreviewIndex(0);
+  setHasImported(false);
+  setShowMapper(true);
+};
 
   const usedFields = (currentColumn) =>
     mapping.filter((value, index) => value && index !== currentColumn);
 
   return (
+    <>
+
     <div className="csv-mapper">
-      {!headers.length ? (
-        <label className="csv-upload-area">
-          <input
-            type="file"
-            accept=".csv,text/csv"
-            hidden
-            onChange={(event) => handleFile(event.target.files?.[0])}
-          />
+      {hasImported && !showMapper && (
+  <div className="csv-imported-summary">
+    <div>
+      <CheckCircle size={22} />
+      <div>
+        <strong>CSV Successfully Imported</strong>
+        <span>{fileName}</span>
+        <span>{mappedRows.length} records imported</span>
+      </div>
+    </div>
 
-          <div className="csv-upload-icon">
-            <Upload size={25} />
-          </div>
+    <button
+      type="button"
+      onClick={() => {
+   setEditingExistingCsv(true);
+  setShowMapper(true);
+  setHasImported(false);
+  }}
+    >
+      Edit CSV
+    </button>
+  </div>
+)}
+     {showMapper && headers.length === 0 ? (
+  <label className="csv-upload-area">
+    <input
+      type="file"
+      accept=".csv,text/csv"
+      hidden
+      onChange={(event) => handleFile(event.target.files?.[0])}
+    />
 
-          <strong>{loading ? 'Reading CSV...' : 'Upload a CSV file'}</strong>
-          <span>Choose a CSV file to map its columns to your address fields.</span>
-          <small>CSV files only</small>
-        </label>
-      ) : (
-        <>
+    <div className="csv-upload-icon">
+      <Upload size={25} />
+    </div>
+
+    <strong>{loading ? 'Reading CSV...' : 'Upload a CSV file'}</strong>
+    <span>Choose a CSV file to map its columns to your address fields.</span>
+    <small>CSV files only</small>
+  </label>
+) : showMapper && headers.length > 0 ? (
+  <>
+    {/* Keep your existing CSV mapping interface here */}
+
           <div className="csv-file-heading">
             <div className="csv-file-info">
               <FileSpreadsheet size={22} />
@@ -281,10 +365,10 @@ clearFile();
           <div className="csv-mapping-heading">
             <div>
               <h3>Match Your CSV Headers</h3>
-              <p>
-                Match each column in your file to the corresponding suppression
-                list field. We have automatically matched headers where possible.
-              </p>
+            <p>
+  Match each column in your file to the corresponding {listName.toLowerCase()} fields.
+  We have automatically matched headers where possible.
+</p>
             </div>
 
             <span className="csv-count">
@@ -424,8 +508,9 @@ clearFile();
         type="button"
         className="csv-import-button"
         onClick={() => {
-          onImport(mappedRows, 'add');
-          clearFile();
+          handleImport('add')
+         // onImport(mappedRows, 'add');
+        
         }}
         disabled={!mappedRows.length || missingMappings.length > 0}
       >
@@ -437,8 +522,9 @@ clearFile();
         type="button"
         className="csv-import-button"
         onClick={() => {
-          onImport(mappedRows, 'replace');
-          clearFile();
+          handleImport('replace')
+          //onImport(mappedRows, 'replace');
+       
         }}
         disabled={!mappedRows.length || missingMappings.length > 0}
       >
@@ -451,8 +537,9 @@ clearFile();
       type="button"
       className="csv-import-button"
       onClick={() => {
-        onImport(mappedRows, 'add');
-        clearFile();
+        handleImport('add')
+       // onImport(mappedRows, 'add');
+     
       }}
       disabled={!mappedRows.length || missingMappings.length > 0}
     >
@@ -461,8 +548,9 @@ clearFile();
     </button>
   )}
 </div>
-        </>
-      )}
-    </div>
+         </>
+) : null}
+
+    </div></>
   );
 }
