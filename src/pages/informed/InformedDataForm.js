@@ -59,6 +59,10 @@ const mailOwnerReturn = location.state?.createdMailOwner;
 const campaignDraft = location.state?.campaignDraft;
   const [originalCampaignType, setOriginalCampaignType] = useState("");
   const [savedRecordCount, setSavedRecordCount] = useState(0);
+const [removeRepresentativeImage, setRemoveRepresentativeImage] = useState(false);
+
+const [editingImb, setEditingImb] = useState(null);
+const [editingImbValue, setEditingImbValue] = useState('');
 
 
 const [formData, setFormData] = useState(() => ({
@@ -66,7 +70,8 @@ const [formData, setFormData] = useState(() => ({
   mailpieceShape: '',
         mailOwnerCRID:'',
         mailOwnerName:'',
-        brandDisplayName: user.company?.name || ''}))
+        brandDisplayName: user.company?.name || '',
+       csvFile: null}))
   
 
 
@@ -96,8 +101,9 @@ const [csvResults, setCsvResults] = useState(
 
 
 const resetCsvList = () => {
-  setCsvFileName(null);
+   setCsvFileName(null);
   setCsvResults(null);
+  setSavedRecordCount(0);
 
   if (csvInputRef.current) {
     csvInputRef.current.value = '';
@@ -111,6 +117,77 @@ const resetCsvList = () => {
     mid: '',
   }));
 };
+const buildImbCsvFile = (mailpieces, fileName) => {
+  const csvText = [
+    'IMB',
+    ...mailpieces.map((m) => m.originalIMB),
+  ].join('\r\n');
+
+  return new File(
+    [csvText],
+    fileName || 'campaign.csv',
+    { type: 'text/csv' }
+  );
+};
+
+const saveMailpieceEdit = () => {
+  const parsed = parseIMB(editingImbValue.trim());
+
+  if (!parsed.valid) {
+    toast.error(parsed.error || 'Invalid IMB.');
+    return;
+  }
+
+  if (
+    csvResults.mailpieces.some(
+      (m) =>
+        m.originalIMB === parsed.originalIMB &&
+        m.originalIMB !== editingImb
+    )
+  ) {
+    toast.error('That IMB already exists in this list.');
+    return;
+  }
+
+  const updated = csvResults.mailpieces.map((m) =>
+    m.originalIMB === editingImb
+      ? { ...m, ...parsed }
+      : m
+  );
+
+  setCsvResults((prev) => ({
+    ...prev,
+    mailpieces: updated,
+    validMailpieces: updated.length,
+    totalRows: updated.length,
+  }));
+
+  setFormData((prev) => ({
+    ...prev,
+    csvFile: buildImbCsvFile(updated, csvFileName),
+  }));
+
+  setEditingImb(null);
+};
+
+const deleteMailpiece = (imb) => {
+  const updated = csvResults.mailpieces.filter(
+    (m) => m.originalIMB !== imb
+  );
+
+  setCsvResults((prev) => ({
+    ...prev,
+    mailpieces: updated,
+    validMailpieces: updated.length,
+    totalRows: updated.length,
+  }));
+
+  setFormData((prev) => ({
+    ...prev,
+    csvFile: buildImbCsvFile(updated, csvFileName),
+  }));
+};
+
 
   const [errors, setErrors] = useState({});
   const [uspsErrors, setUspsErrors] = useState([]);
@@ -183,12 +260,44 @@ setSavedRecordCount(
           mailpieceShape: mapShape(c.mailpieceShape),
           targetUrl: c.targetUrl || '',
           rideAlongImage: c.rideAlong || null,
-          representativeImage: c.replacementImage || null,
+          representativeImage: c.replacementImage || "",
           csvFile: null,
           status: c.status || '',
           mailOwnerCRID: c.mailOwnerCRID || '',
 mailOwnerName: c.mailOwnerName || '',
         });
+
+        // Load the existing CSV from FTP when editing a campaign.
+        if (c.csvStoragePath) {
+          try {
+            const csvResponse = await api.get(
+              `/campaigns/download-csv/${encodeURIComponent(id)}`,
+              {
+                params: {
+                  customer: user.company?._id,
+                },
+                responseType: 'blob',
+              }
+            );
+
+            const savedCsv = new File(
+              [csvResponse.data],
+              c.csvFileName || 'original.csv',
+              { type: 'text/csv' }
+            );
+
+            // Process it just like a newly uploaded CSV.
+            await processCsv(savedCsv, savedCampaignType);
+
+            console.log('Saved campaign CSV loaded:', savedCsv.name);
+
+          } catch (csvError) {
+            console.error('Failed to load saved campaign CSV:', csvError);
+            toast.warning(
+              'Campaign loaded, but its saved CSV could not be loaded.'
+            );
+          }
+        }
 
         if (c.rideAlong) {
           setRideAlongPreview(`data:image/jpeg;base64,${c.rideAlong}`);
@@ -440,10 +549,16 @@ if (name === 'targetUrl') {
         setRideAlongInfo(imageInfo);
         setFormData((prev) => ({ ...prev, rideAlongImage: base64 }));
       } else {
-        setRepPreview(previewUrl);
-        setRepInfo(imageInfo);
-        setFormData((prev) => ({ ...prev, representativeImage: base64 }));
-      }
+  setRepPreview(previewUrl);
+  setRepInfo(imageInfo);
+
+  setFormData((prev) => ({
+    ...prev,
+    representativeImage: base64,
+  }));
+
+  setRemoveRepresentativeImage(false);
+}
     } catch (err) {
       console.error(err);
       alert(err.message);
@@ -615,45 +730,7 @@ if (isA03) {
     }
   }
 }
-      // if (isA03 || isA01) {
-      //   startSerial = serialNumbers[0];
-      //   endSerial = serialNumbers[serialNumbers.length - 1];
-      //   for (let i = 1; i < serialNumbers.length; i++) {
-      //     if (Number(serialNumbers[i]) !== Number(serialNumbers[i - 1]) + 1) {
-      //       hasSerialGaps = true;
-      //       break;
-      //     }
-      //   }
-      // }
-
-      // if (isA03 && uniqueDuplicateSerials.length > 0) {
-      //   toast.warning(
-      //     <div>
-      //       This A03 campaign contains duplicate serial numbers:
-      //       <br />
-      //       {uniqueDuplicateSerials.join(', ')}
-      //       <br />
-      //       A03 campaigns require a sequential serial range.
-      //     </div>,
-      //     { style: { width: '500px', maxWidth: 'unset' }, autoClose: false, closeButton: true }
-      //   );
-      //   return;
-      // }
-
-      // if (isA03 && hasSerialGaps) {
-      //   toast.warning(
-      //     <div>
-      //       This A03 campaign contains gaps in the serial numbers.
-      //       <br />
-      //       Detected range: {startSerial} – {endSerial}
-      //       <br />
-      //       Serial-range campaigns must use a sequential serial range.
-      //     </div>,
-      //     { style: { width: '500px', maxWidth: 'unset' }, autoClose: false, closeButton: true }
-      //   );
-      //   return;
-      // }
-
+     
       // A03 requires unique, continuous serial numbers.
 if (isA03 && uniqueDuplicateSerials.length > 0) {
   toast.warning(
@@ -667,56 +744,7 @@ if (isA03 && uniqueDuplicateSerials.length > 0) {
   return;
 }
 
-// if (isA03 && hasSerialGaps) {
-//   toast.warning(
-//     `Sequential campaigns require consecutive serial numbers. ` +
-//     `The detected range is ${startSerial}–${endSerial}, but the list ` +
-//     `contains gaps. The CSV list has been cleared.`,
-//     { autoClose: false }
-//   );
 
-//   resetCsvList();
-//   return;
-// }
-
-
-      // if (isA01 && uniqueDuplicateSerials.length > 0) {
-      //   toast.warning(
-      //     <div>
-      //       This A01 campaign contains duplicate serial numbers:
-      //       <br />
-      //       {uniqueDuplicateSerials.join(', ')}
-      //       <br />
-      //       Please remove duplicate mailpieces from the CSV.
-      //     </div>,
-      //     { style: { width: '500px', maxWidth: 'unset' }, autoClose: false, closeButton: true }
-      //   );
-      //   return;
-      // }
-
-      // if (isA01 && !hasSerialGaps && serialNumbers.length > 1) {
-      //   const confirmed = await confirm({
-      //     title: 'Sequential barcodes detected',
-      //     message:
-      //       `The serial numbers in this file appear sequential:\n\n` +
-      //       `${startSerial} → ${endSerial} (${serialNumbers.length} pieces)\n\n` +
-      //       `Non-sequential (A01) campaigns are intended for individual barcodes.\n` +
-      //       `Do you still want to use A01 with this list?`,
-      //   });
-      //   if (!confirmed) {
-      //     setCsvFileName(null);
-      //     setCsvResults(null);
-      //     setFormData((prev) => ({
-      //       ...prev,
-      //       csvFile: null,
-      //       mid: '',
-      //       serialStart: '',
-      //       serialEnd: '',
-      //     }));
-      //     if (csvInputRef.current) csvInputRef.current.value = '';
-      //     return;
-      //   }
-      // }
 
       setCsvResults({
         fileName: file.name,
@@ -898,11 +926,13 @@ setManualError('');
     //   if (!confirmed) return;
     // }
 
-    const newFileName = hasExisting
-      ? csvResults?.fileName.includes('Manual')
-        ? csvResults?.fileName
-        : `${csvResults?.fileName} + Manual`
-      : 'Manual Entry';
+const baseFileName = (csvResults?.fileName || 'campaign.csv')
+  .replace(/\.csv$/i, '')
+  .replace(/\s*-\s*Updated$/i, '');
+
+const newFileName = hasExisting
+  ? `${baseFileName} - Updated.csv`
+  : 'Manual Entry.csv';
 
     setCsvResults({
       fileName: newFileName,
@@ -926,6 +956,7 @@ setManualError('');
       serialStart: '',
       serialEnd: '',
       campaignType: 'A01',
+        csvFile: buildImbCsvFile(finalMailpieces, newFileName),
     }));
 
     setCsvFileName(newFileName);
@@ -987,16 +1018,27 @@ setManualError('');
     if (type === 'rideAlong') {
       setRideAlongPreview(null);
       setRideAlongInfo(null);
-      setFormData((prev) => ({ ...prev, rideAlongImage: null }));
+      setFormData((prev) => ({ ...prev, rideAlongImage: "" }));
       if (rideAlongInputRef.current) rideAlongInputRef.current.value = '';
     } else if (type === 'representative') {
-      setRepPreview(null);
-      setRepInfo(null);
-      setFormData((prev) => ({ ...prev, representativeImage: null }));
-      if (repInputRef.current) repInputRef.current.value = '';
-    } else if (type === 'csv') {
+  setRepPreview(null);
+  setRepInfo(null);
+
+  setFormData((prev) => ({
+    ...prev,
+    representativeImage: "",
+  }));
+
+  // Only flag removal when editing an existing campaign.
+  if (isEdit) {
+    setRemoveRepresentativeImage(true);
+  }
+
+  if (repInputRef.current) repInputRef.current.value = '';
+} else if (type === 'csv') {
       setCsvFileName(null);
       setCsvResults(null);
+        setSavedRecordCount(0);
       setFormData((prev) => ({
         ...prev,
         csvFile: null,
@@ -1166,15 +1208,14 @@ const handleSubmit = async (e) => {
     brandDisplayName: formData.brandDisplayName || '',
 customer:user.company?._id,
     // Keep the image fields USPS needs.
-   rideAlong:
+rideAlong:
   rideAlongImage === null
     ? null
     : rideAlongImage,
-   replacementImage:
-  representativeImage === null
-    ? null
-    : representativeImage,
 
+...(representativeImage && {
+  replacementImage: representativeImage,
+}),
     mailpieceShape:
       formData.mailpieceShape === 'Letter'
         ? 'LT'
@@ -1183,6 +1224,9 @@ customer:user.company?._id,
           : formData.mailpieceShape === 'Flat'
             ? 'FL'
             : formData.mailpieceShape,
+            ...(removeRepresentativeImage && {
+  removeRepresentativeImage: true,
+}),
   };
 
   // Remove undefined values.
@@ -1192,8 +1236,8 @@ customer:user.company?._id,
     }
   });
 
-  setIsSubmitting(true);
-
+ setIsSubmitting(true);
+console.log(payload)
   try {
     console.log('Campaign form data:', formData);
     console.log('USPS submission payload:', payload);
@@ -1219,25 +1263,64 @@ customer:user.company?._id,
     // ---------------------------------------------
     // 3. USPS succeeded. Prepare MongoDB payload.
     // ---------------------------------------------
-    let csvContent = '';
+// Upload original CSV after USPS and MongoDB save successfully
+let csvUploadFailed = false;
 
-    if (csvFile && typeof csvFile.text === 'function') {
-      csvContent = await csvFile.text();
+if (csvFile) {
+  const campaignID =
+    uspsResponse.data?.campaign?.campaignID ||
+    uspsResponse.data?.usps?.campaignID ||
+    uspsResponse.data?.campaignID ||
+    id;
+
+  const recordCount =
+    csvResults?.validMailpieces ??
+    csvResults?.mailpieces?.length ??
+    0;
+
+  if (!campaignID) {
+    csvUploadFailed = true;
+    console.error("Could not determine campaign ID for CSV upload.");
+  } else {
+    const csvFormData = new FormData();
+
+    csvFormData.append("csvFile", csvFile);
+    csvFormData.append("campaignID", campaignID);
+    csvFormData.append("customer", user.company?._id);
+    csvFormData.append("recordCount", String(recordCount));
+
+    try {
+      await api.post(`campaigns/upload-csv`,csvFormData);
+      // await axios.post(
+      //   `http://localhost:5009/campaigns/upload-csv`,
+      //   csvFormData
+      // );
+
+      console.log("Campaign CSV uploaded successfully.");
+
+    } catch (uploadError) {
+      csvUploadFailed = true;
+      console.error("CSV upload failed:", uploadError);
     }
-
-
-    await refetchCampaigns({ silent: true });
-
-      toast.success(
-  isEdit
-    ? 'Campaign updated successfully!'
-    : 'Campaign created successfully!',
-  {
-    position: 'top-center',
-    autoClose: 3000,
   }
-);
-    navigate('/informed');
+}
+
+
+ await refetchCampaigns({ silent: true });
+
+if (csvUploadFailed) {
+  toast.warning(
+    "Campaign saved successfully, but the CSV upload failed. You will need to retry the CSV upload."
+  );
+} else {
+  toast.success(
+    isEdit
+      ? "Campaign updated successfully."
+      : "Campaign created successfully."
+  );
+}
+
+navigate("/informed");
 
 
     
@@ -1352,8 +1435,6 @@ customer:user.company?._id,
     );
   }
 
-
-  console.log(formData?.targetUrl)
   return (
     <div className="dashboard">
        {isSubmitting && (
@@ -1492,59 +1573,7 @@ customer:user.company?._id,
               </>}
             </div>
 </div>
-{/* <div className="grid grid-cols-1 md:grid-cols-3 gap-5 mt-6">
-   <div className="form-group">
-  <label htmlFor="mailpieceShape">
-    Mailpiece Shape <span className="required">*</span>
-  </label>
 
-  <select
-    name="mailpieceShape"
-    id="mailpieceShape"
-    value={formData.mailpieceShape || ''}
-    onChange={handleChange}
-    
-  >
-    <option value="">Select Mailpiece Shape</option>
-    <option value="Letter">Letter</option>
-    <option value="Card">Postcard / Card</option>
-    <option value="Flat">Flat</option>
-  </select>
-
-  {errors.mailpieceShape && (
-    <p className="field-error">{errors.mailpieceShape}</p>
-  )}
-</div>
-
-              <div className="form-group">
-              <label>
-                Start Date <span className="required">*</span>
-              </label>
-              <input
-                type="date"
-                name="startDate"
-                value={formData.startDate}
-                onChange={handleChange}
-                min={getTomorrow()}
-                disabled={formData.status === 'ACTIVE'}
-              />
-              {errors.startDate && <p className="field-error">{errors.startDate}</p>}
-            </div>
-
-            <div className="form-group">
-              <label>
-                End Date <span className="required">*</span>
-              </label>
-              <input
-                type="date"
-                name="endDate"
-                value={formData.endDate}
-                onChange={handleChange}
-                min={formData.startDate || getTomorrow()}
-              />
-              {errors.endDate && <p className="field-error">{errors.endDate}</p>}
-            </div>
-          </div> */}
         </section>
 
         {/* ── Campaign Images ──────────────────────────────── */}
@@ -1887,6 +1916,11 @@ customer:user.company?._id,
       )}
     </div>
 
+
+
+  
+
+
     {/* RIGHT COLUMN: Editable Campaign Information */}
     <div className="space-y-6">
 
@@ -2089,6 +2123,122 @@ customer:user.company?._id,
         </div>
       )}
     </div>
+
+        {/* CSV RECORD EDITOR */}
+      {/* {csvResults?.mailpieces && (
+        <div className="mt-4 rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
+
+          <div className="mb-2 flex items-center justify-between">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-800">
+                Campaign Records
+              </h3>
+              <p className="text-xs text-slate-500">
+                {csvResults.mailpieces.length} records
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={openManualModal}
+              className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
+            >
+              + Add IMB
+            </button>
+          </div>
+
+          <div className="max-h-64 overflow-y-auto rounded-lg border border-slate-200">
+            <table className="w-full text-left text-xs">
+              <thead className="sticky top-0 bg-slate-100 text-slate-600">
+                <tr>
+                  <th className="px-2 py-2">#</th>
+                  <th className="px-2 py-2">IMB</th>
+                  <th className="px-2 py-2 text-right">Actions</th>
+                </tr>
+              </thead>
+
+              <tbody>
+                {csvResults.mailpieces.map((m, index) => (
+                  <tr
+                    key={m.originalIMB}
+                    className="border-t border-slate-100"
+                  >
+                    <td className="px-2 py-2 text-slate-500">
+                      {index + 1}
+                    </td>
+
+                    <td className="px-2 py-2">
+                      {editingImb === m.originalIMB ? (
+                        <input
+                          value={editingImbValue}
+                          onChange={(e) =>
+                            setEditingImbValue(e.target.value)
+                          }
+                          className="w-full rounded border border-emerald-400 px-2 py-1 font-mono text-xs"
+                          maxLength={31}
+                          autoFocus
+                        />
+                      ) : (
+                        <span className="font-mono text-slate-700">
+                          {m.originalIMB}
+                        </span>
+                      )}
+                    </td>
+
+                    <td className="px-2 py-2 text-right whitespace-nowrap">
+                      {editingImb === m.originalIMB ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={saveMailpieceEdit}
+                            className="mr-2 font-semibold text-emerald-600"
+                          >
+                            Save
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setEditingImb(null)}
+                            className="text-slate-500"
+                          >
+                            Cancel
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingImb(m.originalIMB);
+                              setEditingImbValue(m.originalIMB);
+                            }}
+                            className="mr-3 text-blue-600"
+                          >
+                            Edit
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => deleteMailpiece(m.originalIMB)}
+                            className="text-red-600"
+                          >
+                            Delete
+                          </button>
+                        </>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <p className="mt-2 text-xs text-slate-400">
+            Scroll to view additional records.
+          </p>
+        </div>
+      )} */}
+
   </div>
 </section>
 
@@ -2214,286 +2364,3 @@ customer:user.company?._id,
 };
 
 export default InformedDeliveryCampaignForm;
-
-
-
-
-
-
-
-
-
-// {showValidationSummary &&
-//   (Object.keys(errors).length > 0 || uspsErrors.length > 0) && (
-//     <div
-//       id="validation-summary"
-//       role="alert"
-//       aria-live="assertive"
-//       className="
-//         relative overflow-hidden
-//         rounded-xl border border-red-200
-//         bg-gradient-to-br from-red-50 via-white to-rose-50
-//         shadow-md
-//       "
-//     >
-//       {/* Accent bar */}
-//       <div className="h-1.5 bg-gradient-to-r from-red-500 to-rose-400" />
-
-//       <div className="p-5 sm:p-6">
-
-//         <div className="flex items-start gap-4">
-
-//           {/* Alert icon */}
-//           <div className="
-//             flex h-12 w-12 shrink-0 items-center justify-center
-//             rounded-xl bg-red-100 text-red-600
-//             ring-1 ring-red-200
-//           ">
-//             <svg
-//               xmlns="http://www.w3.org/2000/svg"
-//               viewBox="0 0 24 24"
-//               fill="none"
-//               stroke="currentColor"
-//               strokeWidth="2"
-//               className="h-6 w-6"
-//               aria-hidden="true"
-//             >
-//               <circle cx="12" cy="12" r="10" />
-//               <path
-//                 strokeLinecap="round"
-//                 strokeLinejoin="round"
-//                 d="M12 8v4m0 4h.01"
-//               />
-//             </svg>
-//           </div>
-
-//           {/* Heading */}
-//           <div className="min-w-0 flex-1">
-//             <div className="flex flex-wrap items-center gap-2">
-//               <h3 className="text-lg font-bold text-red-900">
-//                 Please review your campaign
-//               </h3>
-
-//               <span className="
-//                 inline-flex items-center rounded-full
-//                 bg-red-100 px-2.5 py-1
-//                 text-xs font-bold text-red-700
-//               ">
-//              {Object.keys(errors).length + uspsErrors.length}{' '}
-// {Object.keys(errors).length + uspsErrors.length === 1
-//   ? 'issue'
-//   : 'issues'}
-//               </span>
-//             </div>
-
-//             <p className="mt-1 text-sm text-red-800">
-//               Your campaign hasn't been submitted yet.
-//               Please correct the following items.
-//             </p>
-//           </div>
-
-//           {/* Dismiss */}
-//           <button
-//             type="button"
-//             onClick={() => setShowValidationSummary(false)}
-//             className="
-//               rounded-lg p-1.5 text-red-400
-//               transition hover:bg-red-100 hover:text-red-700
-//             "
-//             aria-label="Dismiss validation summary"
-//           >
-//             <svg
-//               xmlns="http://www.w3.org/2000/svg"
-//               viewBox="0 0 24 24"
-//               fill="none"
-//               stroke="currentColor"
-//               strokeWidth="2"
-//               className="h-5 w-5"
-//               aria-hidden="true"
-//             >
-//               <path
-//                 strokeLinecap="round"
-//                 strokeLinejoin="round"
-//                 d="M18 6 6 18M6 6l12 12"
-//               />
-//             </svg>
-//           </button>
-//         </div>
-
-//         {/* Error list */}
-//         <div className="mt-5 grid grid-cols-1 gap-2 sm:grid-cols-2">
-//           {Object.entries(errors).map(([field, message]) => {
-//             const labels = {
-//               campaignTitle: 'Campaign Title',
-//               campaignCode: 'Campaign Code',
-//               mid: 'Mailer ID (MID)',
-//               startDate: 'Start Date',
-//               endDate: 'End Date',
-//               targetUrl: 'Target URL',
-//               mailOwnerCRID: 'Mail Owner',
-//               representativeImage: 'Representative Image',
-//               rideAlongImage: 'Ride-Along Image',
-//               mailpieceShape: 'Mailpiece Shape',
-// campaignType: 'Campaign Type',
-// serialStart: 'Serial Start',
-// serialEnd: 'Serial End',
-//             };
-
-//             const fieldIds = {
-//               campaignTitle: 'campaignTitle',
-//               campaignCode: 'campaignCode',
-//               mid: 'mid',
-//               startDate: 'startDate',
-//               endDate: 'endDate',
-//               targetUrl: 'targetUrl',
-//               mailOwnerCRID: 'mailOwnerCRID',
-//               mailpieceShape: 'mailpieceShape',
-// campaignType: 'campaignType',
-// serialStart: 'serialStart',
-// serialEnd: 'serialEnd',
-//             };
-
-//             return (
-//               <button
-//                 key={field}
-//                 type="button"
-//                 onClick={() => {
-//                   const targetId = fieldIds[field];
-
-//                   if (targetId) {
-//                     const target = document.querySelector(
-//                       `[name="${targetId}"]`
-//                     );
-
-//                     target?.scrollIntoView({
-//                       behavior: 'smooth',
-//                       block: 'center',
-//                     });
-
-//                     target?.focus({ preventScroll: true });
-//                   } else {
-//                     document
-//                       .getElementById('campaign-images')
-//                       ?.scrollIntoView({
-//                         behavior: 'smooth',
-//                         block: 'center',
-//                       });
-//                   }
-//                 }}
-//                 className="
-//                   group flex items-center gap-3 rounded-lg
-//                   border border-red-100 bg-white/90
-//                   px-3.5 py-3 text-left shadow-sm
-//                   transition-all duration-200
-//                   hover:border-red-300 hover:bg-red-50
-//                   hover:shadow
-//                 "
-//               >
-//                 <span className="
-//                   flex h-8 w-8 shrink-0 items-center justify-center
-//                   rounded-lg bg-red-50 text-red-600
-//                   group-hover:bg-red-100
-//                 ">
-//                   <svg
-//                     xmlns="http://www.w3.org/2000/svg"
-//                     viewBox="0 0 24 24"
-//                     fill="none"
-//                     stroke="currentColor"
-//                     strokeWidth="2"
-//                     className="h-4 w-4"
-//                     aria-hidden="true"
-//                   >
-//                     <circle cx="12" cy="12" r="9" />
-//                     <path
-//                       strokeLinecap="round"
-//                       strokeLinejoin="round"
-//                       d="M12 8v4m0 4h.01"
-//                     />
-//                   </svg>
-//                 </span>
-
-//                 <span className="min-w-0 flex-1">
-//                   <span className="block text-sm font-semibold text-slate-800">
-//                     {labels[field] || field}
-//                   </span>
-//                   <span className="mt-0.5 block text-xs text-red-600">
-//                     {message}
-//                   </span>
-//                 </span>
-
-//                 <svg
-//                   xmlns="http://www.w3.org/2000/svg"
-//                   viewBox="0 0 24 24"
-//                   fill="none"
-//                   stroke="currentColor"
-//                   strokeWidth="2"
-//                   className="
-//                     h-4 w-4 shrink-0 text-slate-400
-//                     transition group-hover:translate-x-0.5
-//                     group-hover:text-red-600
-//                   "
-//                   aria-hidden="true"
-//                 >
-//                   <path
-//                     strokeLinecap="round"
-//                     strokeLinejoin="round"
-//                     d="M5 12h14m-7-7 7 7-7 7"
-//                   />
-//                 </svg>
-//               </button>
-//             );
-//           })}
-//         </div>
-// {/* USPS API validation errors */}
-// {uspsErrors.length > 0 && (
-//   <div className="mt-5 border-t border-red-200 pt-5">
-//     <div className="mb-3 flex items-center gap-2">
-//       <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-red-100 text-red-700">
-//         <AlertCircle size={18} />
-//       </span>
-
-//       <div>
-//         <h4 className="font-bold text-red-900">
-//           USPS Validation Errors
-//         </h4>
-//         <p className="text-sm text-red-700">
-//           USPS could not accept this campaign. Review the messages below.
-//         </p>
-//       </div>
-//     </div>
-
-//     <div className="space-y-3">
-//       {uspsErrors.map((item, index) => (
-//         <div
-//           key={`${item.title}-${index}`}
-//           className="flex items-start gap-3 rounded-lg border border-red-200 bg-white p-4 shadow-sm"
-//         >
-//           <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-red-100 text-sm font-bold text-red-700">
-//             !
-//           </span>
-
-//           <div className="min-w-0">
-//             <p className="font-semibold text-slate-800">
-//               {item.title}
-//             </p>
-
-//             <p className="mt-1 text-sm leading-5 text-slate-600">
-//               {item.detail}
-//             </p>
-//           </div>
-//         </div>
-//       ))}
-//     </div>
-//   </div>
-// )}
-//         <div className="
-//           mt-4 flex items-center gap-2 border-t
-//           border-red-100 pt-4 text-xs text-slate-500
-//         ">
-//           <span className="h-2 w-2 rounded-full bg-red-500" />
-//           Select any issue above to jump to the relevant field.
-//         </div>
-
-//       </div>
-//     </div>
-//   )}
