@@ -33,14 +33,19 @@ const [actionLoadingId, setActionLoadingId] = useState(null);
 
 
 const handleCampaignAction = async (campaign) => {
-  const isActive = campaign.status === 'ACTIVE';
-  const action = isActive ? 'cancel' : 'delete';
+const isActive = campaign?.status?.toUpperCase() === 'ACTIVE';
+const action = isActive ? 'cancel' : 'delete';
+
+if (!campaign?.campaignID && !campaign?.id) {
+  toast.error('Campaign ID is missing.');
+  return;
+}
 
   try {
     setIsProcessing(true);
     setActionLoadingId(campaign.id);
 
-   const isActive = campaign.status?.toUpperCase() === "ACTIVE";
+   const isActive = campaign?.status?.toUpperCase() === "ACTIVE";
 
 await axios.delete(`${heroku}/usps/delete-campaign`, {
   data: {
@@ -89,7 +94,7 @@ useEffect(() => {
 
   const mapped = rawList
     .filter(
-      (c) => c.status?.toUpperCase() !== 'DELETED'
+      (c) => c?.status?.toUpperCase() !== 'DELETED'
     )
     .map((c) => ({
       id: c.campaignID || c.id,
@@ -100,7 +105,7 @@ useEffect(() => {
       startDate: c.startDate || c.start || null,
       endDate: c.endDate || c.end || null,
       mailpieceShape: c.mailpieceShape,
-      status: c.status || c.campaignStatus || 'Draft',
+      status: c?.status || c.campaignStatus || 'Draft',
       ...c,
     }));
 
@@ -114,7 +119,7 @@ const statusCounts = useMemo(() => {
   };
 
   campaigns.forEach((campaign) => {
-    const status = (campaign.status || 'UNKNOWN').toUpperCase();
+    const status = (campaign?.status || 'UNKNOWN').toUpperCase();
 
     counts[status] = (counts[status] || 0) + 1;
   });
@@ -124,12 +129,21 @@ const statusCounts = useMemo(() => {
 
 console.log(campaigns)
 // Unique statuses that actually exist in the data
-const availableStatuses = [...new Set(campaigns.map((c) => c.status).filter(Boolean))];
-
+const availableStatuses = [
+  'SUBMITTED',
+  'ACTIVE',
+  'COMPLETE',
+  'CANCELLED',
+];
+const isCampaignLocked = (campaign) => {
+  return ['CANCELLED', 'COMPLETE'].includes(
+    campaign?.status?.toUpperCase()
+  );
+};
 
 const filteredCampaigns = (campaigns || []).filter((c) => {
   // Hide deleted campaigns
-  if (c.status?.toUpperCase() === 'DELETED') {
+  if (c?.status?.toUpperCase() === 'DELETED') {
     return false;
   }
 
@@ -145,32 +159,19 @@ const filteredCampaigns = (campaigns || []).filter((c) => {
     brand.includes(searchLower);
 
   const matchesStatus =
-    statusFilter === 'All' || c.status === statusFilter;
+    statusFilter === 'All' || c?.status === statusFilter;
 
   return matchesSearch && matchesStatus;
 });
-// const filteredCampaigns = (campaigns || []).filter((c) => {
-//   const title = (c.campaignTitle || '').toLowerCase();
-//   const code  = (c.campaignCode  || '').toLowerCase();
-//   const brand = (c.brandDisplayName || '').toLowerCase();
-//   const searchLower = search.toLowerCase();
 
-//   const matchesSearch =
-//     !search ||
-//     title.includes(searchLower) ||
-//     code.includes(searchLower) ||
-//     brand.includes(searchLower);
-
-//   const matchesStatus = statusFilter === 'All' || c.status === statusFilter;
-
-//   return matchesSearch && matchesStatus;
-// });
 
 
   console.log(campaignsList)
-  if (isFormPage) {
-    return <Outlet />;
-  }
+if (isFormPage) {
+  return (
+    <Outlet context={{ handleCampaignAction }} />
+  );
+}
 
 
 
@@ -201,7 +202,7 @@ const handleclick = async () => {
 };
   
 const ActionButton = ({ campaign, className = '' }) => {
-  const isActive = campaign.status === 'ACTIVE';
+  const isActive = campaign?.status === 'ACTIVE';
 
   return (
     <button
@@ -219,29 +220,13 @@ const ActionButton = ({ campaign, className = '' }) => {
 };
 
 
-//   const ActionButton = ({ campaign, className = '' }) => {
-
-//     console.log(campaign)
-//   const isActive = campaign.status === 'ACTIVE';
-//   return (
-//     <button
-//       disabled={actionLoadingId === campaign.id}
-//       onClick={() => handleCampaignAction(campaign)}
-//       className={`font-medium disabled:opacity-50 ${
-//         isActive ? 'text-orange-600 hover:text-orange-800' : 'text-red-600 hover:text-red-800'
-//       } ${className}`}
-//     >
-//       {actionLoadingId === campaign.id ? '...' : isActive ? 'Cancel' : 'Delete'}
-//     </button>
-//   );
-// };
 
 
 if(isLoading) return "Connecting to USPS..."
 
   return (
     <div className="max-w-full mx-auto p-6">
-      {/* Header */}<button style={{border:'1px solid blue',padding:'0px 10px',borderRadius:'8px'}} onClick={() => handleclick()} >Chris, Testing Sync Link Here. Customers wont see.</button>
+      {/* Header<button style={{border:'1px solid blue',padding:'0px 10px',borderRadius:'8px'}} onClick={() => handleclick()} >Chris, Testing Sync Link Here. Customers wont see.</button> */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-8">
         <div>
           <h1 className="text-2xl font-bold text-gray-800">Campaign Dashboard</h1>
@@ -266,7 +251,7 @@ if(isLoading) return "Connecting to USPS..."
           className="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
         />
 
-      <select
+    <select
   value={statusFilter}
   onChange={(e) => setStatusFilter(e.target.value)}
   className="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
@@ -284,10 +269,13 @@ if(isLoading) return "Connecting to USPS..."
       {/* Stats summary */}
 <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-8">
 
- 
-
   {/* Active */}
-  <div className="bg-white border rounded-xl p-4 shadow-sm">
+  <div
+    onClick={() => setStatusFilter('ACTIVE')}
+    className={`bg-white border rounded-xl p-4 shadow-sm cursor-pointer transition hover:shadow-md ${
+      statusFilter === 'ACTIVE' ? 'ring-2 ring-green-500' : ''
+    }`}
+  >
     <p className="text-sm text-gray-500">Active</p>
     <p className="text-2xl font-bold text-green-600">
       {statusCounts.ACTIVE || 0}
@@ -295,34 +283,56 @@ if(isLoading) return "Connecting to USPS..."
   </div>
 
   {/* Submitted */}
-  <div className="bg-white border rounded-xl p-4 shadow-sm">
+  <div
+    onClick={() => setStatusFilter('SUBMITTED')}
+    className={`bg-white border rounded-xl p-4 shadow-sm cursor-pointer transition hover:shadow-md ${
+      statusFilter === 'SUBMITTED' ? 'ring-2 ring-blue-500' : ''
+    }`}
+  >
     <p className="text-sm text-gray-500">Submitted</p>
     <p className="text-2xl font-bold text-blue-600">
       {statusCounts.SUBMITTED || 0}
     </p>
   </div>
 
-  {/* Completed */}
-  <div className="bg-white border rounded-xl p-4 shadow-sm">
+  {/* Complete */}
+  <div
+    onClick={() => setStatusFilter('COMPLETE')}
+    className={`bg-white border rounded-xl p-4 shadow-sm cursor-pointer transition hover:shadow-md ${
+      statusFilter === 'COMPLETE' ? 'ring-2 ring-gray-500' : ''
+    }`}
+  >
     <p className="text-sm text-gray-500">Complete</p>
     <p className="text-2xl font-bold text-gray-600">
       {statusCounts.COMPLETE || 0}
     </p>
   </div>
- {/* Total */}
-  <div className="bg-white border rounded-xl p-4 shadow-sm">
+
+  {/* Total */}
+  <div
+    onClick={() => setStatusFilter('All')}
+    className={`bg-white border rounded-xl p-4 shadow-sm cursor-pointer transition hover:shadow-md ${
+      statusFilter === 'All' ? 'ring-2 ring-blue-500' : ''
+    }`}
+  >
     <p className="text-sm text-gray-500">Total Campaigns</p>
     <p className="text-2xl font-bold text-gray-800">
       {statusCounts.total}
     </p>
   </div>
-  
-<div className="bg-white border rounded-xl p-4 shadow-sm">
-  <p className="text-sm text-gray-500">Cancelled</p>
-  <p className="text-2xl font-bold text-gray-600">
-    {statusCounts.CANCELLED || 0}
-  </p>
-</div>
+
+  {/* Cancelled */}
+  <div
+    onClick={() => setStatusFilter('CANCELLED')}
+    className={`bg-white border rounded-xl p-4 shadow-sm cursor-pointer transition hover:shadow-md ${
+      statusFilter === 'CANCELLED' ? 'ring-2 ring-gray-500' : ''
+    }`}
+  >
+    <p className="text-sm text-gray-500">Cancelled</p>
+    <p className="text-2xl font-bold text-gray-600">
+      {statusCounts.CANCELLED || 0}
+    </p>
+  </div>
 
 </div>
     
@@ -341,7 +351,7 @@ if(isLoading) return "Connecting to USPS..."
                     Campaign
                   </th>
                   <th className="px-6 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">
-                    Code
+                    Campaign Code
                   </th>
                    <th className="px-6 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">
                     Type
@@ -350,7 +360,7 @@ if(isLoading) return "Connecting to USPS..."
                     Dates
                   </th>
                   <th className="px-6 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">
-                    Shape
+                    WebLink
                   </th>
                   <th className="px-6 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">
                     Status
@@ -362,7 +372,19 @@ if(isLoading) return "Connecting to USPS..."
               </thead>
               <tbody className="divide-y divide-gray-100">
                 {filteredCampaigns?.map((campaign) => (
-                  <tr key={campaign.id} className="hover:bg-gray-50">
+              <tr
+  key={campaign.id}
+  onClick={() => {
+    if (!isCampaignLocked(campaign)) {
+      navigate(`/informed/${campaign.id}/edit`);
+    }
+  }}
+  className={`transition-colors ${
+    isCampaignLocked(campaign)
+      ? 'cursor-default'
+      : 'hover:bg-blue-50 cursor-pointer'
+  }`}
+>
                     <td className="px-6 py-4">
                       <div className="font-medium text-gray-900">
                         {campaign.campaignTitle}
@@ -375,36 +397,67 @@ if(isLoading) return "Connecting to USPS..."
                       {campaign.campaignCode}
                     </td>
                        <td className="px-6 py-4 text-sm text-gray-600">
-                      {campaign.campaignType}
+                     {{
+  "A02": "1 To 1",
+  "A03": "MID Only"
+}[campaign.campaignType] || ""}
                     </td>
           <td className="px-6 py-4 text-sm text-gray-600">
- {campaign.status?.toUpperCase() === 'DELETED' ? (
+ {campaign?.status?.toUpperCase() === 'DELETED' ? (
     <><span className="!text-red-600 font-semibold">Deleted: {campaign.deletedAt ? formatDate(campaign.deletedAt) : '—'}</span></>
-  ) : campaign.status?.toUpperCase() === 'CANCELLED' ? (
+  ) : campaign?.status?.toUpperCase() === 'CANCELLED' ? (
     <>Cancelled: {campaign.cancelledAt ? formatDate(campaign.cancelledAt) : '—'}</>
   ) : (
     <>{formatDate(campaign.startDate)} → {formatDate(campaign.endDate)}</>
   )}
-</td>         <td className="px-6 py-4 text-sm text-gray-600">
-                      {campaign.mailpieceShape}
-                    </td>
+</td>   
+     <td
+  className="px-6 py-4 text-sm text-gray-600"
+  onClick={(e) => e.stopPropagation()}
+>
+  {campaign.targetUrl ? (
+    <a
+      href={campaign.targetUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      onClick={(e) => e.stopPropagation()}
+      className="text-blue-600 underline underline-offset-2 hover:text-blue-800"
+    >
+      {campaign.targetUrl}
+    </a>
+  ) : (
+    '—'
+  )}
+</td>
                     <td className="px-6 py-4">
                       <span
                         className={`inline-flex px-4 py-2 rounded-full text-xs font-medium ${
-                          statusColors[campaign.status] || 'bg-gray-100 text-gray-700'
+                          statusColors[campaign?.status] || 'bg-gray-100 text-gray-700'
                         }`}
                       >
-                        {campaign.status}
+                        {campaign?.status}
                       </span>
                     </td>
-                    <td className="px-6 py-4 text-sm">
-                     {
-                      (campaign.status === "ACTIVE"  || campaign.status === "SUBMITTED") &&<><button className="text-gray-600 hover:text-gray-900 font-medium" onClick={() => navigate(`/informed/${campaign.id}/edit`)}>
-                        Edit
-                      </button>< br />
-                        <ActionButton campaign={campaign} /></>
-                     } 
-                    </td>
+                  <td
+  className="px-6 py-4 text-sm"
+  onClick={(e) => e.stopPropagation()}
+>
+  {campaign?.status?.toUpperCase() === 'SUBMITTED' && (
+    <>
+      <button
+        className="text-gray-600 hover:text-gray-900 font-medium"
+        onClick={() => navigate(`/informed/${campaign.id}/edit`)}
+      >
+        Edit
+      </button>
+      <br />
+    </>
+  )}
+
+  {['SUBMITTED', 'ACTIVE'].includes(campaign?.status?.toUpperCase()) && (
+    <ActionButton campaign={campaign} />
+  )}
+</td>
                   </tr>
                 )).reverse()}
               </tbody>
@@ -426,10 +479,10 @@ if(isLoading) return "Connecting to USPS..."
                   </div>
                   <span
                     className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium ${
-                      statusColors[campaign.status] || 'bg-gray-100 text-gray-700'
+                      statusColors[campaign?.status] || 'bg-gray-100 text-gray-700'
                     }`}
                   >
-                    {campaign.status}
+                    {campaign?.status}
                   </span>
                 </div>
                 <p className="text-sm text-gray-600 mb-1">
@@ -439,20 +492,28 @@ if(isLoading) return "Connecting to USPS..."
                   {campaign.campaignType} 
                 </p>
             <p className="text-sm text-gray-600 mb-1">
-  {campaign.status?.toUpperCase() === 'DELETED' ? (
+  {campaign?.status?.toUpperCase() === 'DELETED' ? (
     <><span className="!text-red-600 font-semibold">vvvvDeleted: {campaign.deletedAt ? formatDate(campaign.deletedAt) : '—'}</span></>
-  ) : campaign.status?.toUpperCase() === 'CANCELLED' ? (
+  ) : campaign?.status?.toUpperCase() === 'CANCELLED' ? (
     <>Cancelled: {campaign.cancelledAt ? formatDate(campaign.cancelledAt) : '—'}</>
   ) : (
     <>{formatDate(campaign.startDate)} → {formatDate(campaign.endDate)}</>
   )}
 </p>
-                <div className="flex gap-3">
-                   <button className="text-gray-600 hover:text-gray-900 font-medium" onClick={() => navigate(`/informed/${campaign.id}/edit`)}>
-                        Edit
-                      </button>
-                        <ActionButton campaign={campaign} />
-                </div>
+               <div className="flex gap-3">
+  {!isCampaignLocked(campaign) && campaign?.status?.toUpperCase() === 'SUBMITTED' && (
+    <button
+      className="text-gray-600 hover:text-gray-900 font-medium"
+      onClick={() => navigate(`/informed/${campaign.id}/edit`)}
+    >
+      Edit
+    </button>
+  )}
+
+  {['SUBMITTED', 'ACTIVE'].includes(campaign?.status?.toUpperCase()) && (
+    <ActionButton campaign={campaign} />
+  )}
+</div>
               </div>
             ))}
           </div>
@@ -481,7 +542,7 @@ if(isLoading) return "Connecting to USPS..."
         Other statuses follow your existing delete behavior.
       */}
       {(() => {
-        const isActive = confirmCampaign.status === 'ACTIVE';
+        const isActive = confirmCampaign?.status === 'ACTIVE';
         const isCancel = isActive;
 
         return (
@@ -572,7 +633,7 @@ if(isLoading) return "Connecting to USPS..."
                       : 'bg-slate-200 text-slate-700'
                   }`}
                 >
-                  {confirmCampaign.status}
+                  {confirmCampaign?.status}
                 </span>
               </div>
             </div>

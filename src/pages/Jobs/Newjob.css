@@ -801,3 +801,389 @@ margin-bottom:20px;
 .suppression-import-panel {
   scroll-margin-top: 100px;
 }
+
+/* =========================================
+   JOB INFORMATION - COMPACT FORM LAYOUT
+========================================= */
+
+.job-info-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  width: 100%;
+  padding: 4px 0 12px;
+}
+
+.job-info-title {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+
+.job-info-title label,
+.job-info-layout .form-group label {
+  display: block;
+  margin-bottom: 5px;
+  color: #344054;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.job-info-title input,
+.job-info-layout .form-group input,
+.job-info-layout .form-group select {
+  width: 100%;
+  height: 40px;
+  min-height: 40px;
+  box-sizing: border-box;
+  padding: 7px 11px;
+  border: 1px solid #cfd5dd;
+  border-left: 9px solid #b9dda5;
+  border-radius: 6px;
+  background-color: #fff;
+  color: #172033;
+  font-size: 15px;
+  outline: none;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+
+.job-info-title input {
+  border-left: 1px solid #cfd5dd;
+}
+
+.job-info-title input:focus,
+.job-info-layout .form-group input:focus,
+.job-info-layout .form-group select:focus {
+  border-color: #8fb8d9;
+  box-shadow: 0 0 0 2px rgba(65, 125, 180, .10);
+}
+
+.job-info-layout .form-group {
+  min-width: 0;
+  margin: 0;
+}
+
+.job-info-grid {
+  display: grid;
+  align-items: end;
+  gap: 16px;
+  width: 100%;
+}
+
+.job-info-grid-four {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.job-info-grid-three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.job-info-grid-shipping {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2.2fr);
+}
+
+.job-info-grid-two {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.job-info-grid-two > * {
+  grid-column: span 1;
+}
+
+/* Keep CreateSelect aligned with the other fields */
+.job-info-grid > * {
+  min-width: 0;
+}
+
+/* CreateSelect may render its own label and create button */
+.job-info-layout .form-group input::placeholder {
+  color: #98a2b3;
+  opacity: 1;
+}
+
+@media (max-width: 900px) {
+  .job-info-grid-four {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .job-info-grid-three {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .job-info-grid-shipping {
+    grid-template-columns: 1fr 1.5fr;
+  }
+}
+
+@media (max-width: 600px) {
+  .job-info-layout {
+    gap: 17px;
+  }
+
+  .job-info-grid-four,
+  .job-info-grid-three,
+  .job-info-grid-shipping,
+  .job-info-grid-two {
+    grid-template-columns: 1fr;
+  }
+}
+/* Consistent spacing */
+.job-information-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  width: 100%;
+}
+
+/* Grid layouts */
+.job-info-grid-four {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 18px 16px;
+}
+
+.job-info-grid-three {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px 16px;
+}
+
+.job-info-grid-shipping {
+  display: grid;
+  grid-template-columns: 1fr 2.2fr;
+  gap: 16px;
+}
+
+.job-info-grid-two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+/* Make every field the same height */
+.job-information-layout .form-group input,
+.job-information-layout .form-group select,
+.job-information-layout .job-info-grid > * input,
+.job-information-layout .job-info-grid > * select {
+  box-sizing: border-box;
+  width: 100%;
+  height: 38px;
+  min-height: 38px;
+  font-size: 15px;
+}
+
+.job-information-layout .form-group label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* Checkbox row */
+.job-mailing-options {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr 1.2fr 1fr 1.2fr;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 8px 0 12px;
+  border-bottom: 1px solid #e0e4e9;
+}
+
+.job-option-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.job-option-checkbox input {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+.job-option-checkbox span {
+  line-height: 1.25;
+}
+
+/* Responsive */
+@media (max-width: 900px) {
+  .job-info-grid-four {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .job-info-grid-three {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .job-mailing-options {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .job-info-grid-four,
+  .job-info-grid-three,
+  .job-info-grid-shipping,
+  .job-info-grid-two {
+    grid-template-columns: 1fr;
+  }
+
+  .job-mailing-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+/* Promotions */
+.job-promotions-section {
+  width: 100%;
+  padding: 12px 0 18px;
+  border-bottom: 1px solid #e0e4e9;
+}
+
+.job-promotion-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.job-promotion-select {
+  width: 346px;
+  max-width: 100%;
+}
+
+.job-promotion-select label,
+.job-addons-heading {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.job-promotion-select select {
+  box-sizing: border-box;
+  width: 100%;
+  height: 38px;
+  min-height: 38px;
+  padding: 7px 10px;
+  border: 1px solid #c9cdd2;
+  border-radius: 5px;
+  background: white;
+  font-size: 15px;
+}
+
+.job-addons {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  min-height: 38px;
+  flex-wrap: wrap;
+}
+
+.job-addons-heading {
+  margin: 0 0 0 0;
+  align-self: flex-start;
+  color: #344054;
+}
+
+.job-addons .job-option-checkbox {
+  white-space: nowrap;
+}
+
+/* Advanced Options */
+.job-advanced-section {
+  width: 100%;
+  border-bottom: 1px solid #e0e4e9;
+}
+
+.job-advanced-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 16px 0;
+  border: none;
+  background: transparent;
+  color: #202b3c;
+  font-size: 15px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.job-advanced-toggle:hover {
+  color: #3478b9;
+}
+
+.job-advanced-arrow {
+  font-size: 12px;
+  transition: transform 0.2s ease;
+}
+
+.job-advanced-arrow.expanded {
+  transform: rotate(180deg);
+}
+
+.job-advanced-content {
+  padding: 4px 0 20px;
+  animation: advancedFadeIn 0.2s ease;
+}
+
+.job-advanced-content p {
+  margin: 0;
+  color: #667085;
+  font-size: 13px;
+}
+
+@keyframes advancedFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (max-width: 600px) {
+  .job-promotion-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .job-promotion-select {
+    width: 100%;
+  }
+
+  .job-addons {
+    gap: 14px;
+  }
+}
+
+.job-addons {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 260px;
+}
+
+.job-addons-heading {
+  display: block;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: #344054;
+}
+
+.job-addons-options {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  min-height: 38px;
+}

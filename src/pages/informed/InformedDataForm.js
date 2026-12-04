@@ -5,11 +5,12 @@ import { useAuth } from '../../context/AuthContext';
 import axios from 'axios';
 import { useCampaigns } from '../../context/CampaignContext';
 import { toast } from 'react-toastify';
-import { confirm } from '../../Helpers/Confirm';
 import InformedDeliveryPhonePreview from './Informeddeliveryphonepreview';
-import { AlertCircle, ArrowRight, X } from 'lucide-react';
 import api from '../../Helpers/Api';
 import ValidationSummary from '../../Helpers/Valiodationsummary';
+
+import { useOutletContext } from 'react-router-dom';
+
 
 const FIELD_LABELS = {
   campaignTitle: 'Campaign Title',
@@ -48,7 +49,21 @@ const FIELD_TARGETS = {
 const InformedDeliveryCampaignForm = () => {
   const { id } = useParams();
   const isEdit = Boolean(id);
+const { handleCampaignAction } = useOutletContext();
+const handleCurrentCampaignAction = () => {
+  if (!id) {
+    toast.error('Campaign ID is missing.');
+    return;
+  }
 
+  handleCampaignAction({
+    id: id,
+    campaignID: id,
+    status: formData.status,
+    campaignTitle: formData.campaignTitle,
+    brandDisplayName: formData.brandDisplayName,
+  });
+};
   const { user, heroku } = useAuth();
 const [showValidationSummary, setShowValidationSummary] = useState(false);
   const [isLoadingCampaign, setIsLoadingCampaign] = useState(isEdit);
@@ -66,11 +81,14 @@ const [editingImbValue, setEditingImbValue] = useState('');
 
 
 const [formData, setFormData] = useState(() => ({
-  campaignType: 'A02',
-  mailpieceShape: '',
+  campaignType: 'A03',
+  mailpieceShape: 'Letter',
         mailOwnerCRID:'',
         mailOwnerName:'',
         brandDisplayName: user.company?.name || '',
+        mailpieceSize: '',
+customLength: '',
+customHeight: '',
        csvFile: null}))
   
 
@@ -262,9 +280,12 @@ setSavedRecordCount(
           rideAlongImage: c.rideAlong || null,
           representativeImage: c.replacementImage || "",
           csvFile: null,
-          status: c.status || '',
+          status: c?.status || '',
           mailOwnerCRID: c.mailOwnerCRID || '',
 mailOwnerName: c.mailOwnerName || '',
+mailpieceSize: c.mailpieceSize || '',
+customLength: c.customLength || '',
+customHeight: c.customHeight || '',
         });
 
         // Load the existing CSV from FTP when editing a campaign.
@@ -478,7 +499,7 @@ useEffect(() => {
     const { name, value } = e.target;
     toast.dismiss();
 
-    if (name === 'startDate' && value && formData.status !== 'ACTIVE') {
+    if (name === 'startDate' && value && formData?.status !== 'ACTIVE') {
       const tomorrow = getTomorrow();
       if (value < tomorrow) {
         setFormData((prev) => ({ ...prev, startDate: '', endDate: '' }));
@@ -565,21 +586,58 @@ if (name === 'targetUrl') {
     }
   };
 
+
   const parseIMB = (imb) => {
-    const value = String(imb || '').trim().replace(/^"|"$/g, '');
-    if (!/^\d{31}$/.test(value)) {
-      return { valid: false, error: `Invalid IMb. Expected 31 digits, received "${value}"` };
-    }
+  const value = String(imb || '')
+    .trim()
+    .replace(/^"|"$/g, '');
+
+  if (!/^\d{31}$/.test(value)) {
     return {
-      valid: true,
-      barcodeId: value.substring(0, 2),
-      serviceTypeId: value.substring(2, 5),
-      MID: value.substring(5, 14),
-      serialNumber: value.substring(14, 20),
-      routingCode: value.substring(20, 31),
-      originalIMB: value,
+      valid: false,
+      error: `Invalid IMb. Expected 31 digits, received "${value}"`,
     };
+  }
+
+  const barcodeId = value.substring(0, 2);
+  const serviceTypeId = value.substring(2, 5);
+
+  // USPS MID format:
+  // 0–8 = 6-digit MID followed by 9-digit serial
+  // 9   = 9-digit MID followed by 6-digit serial
+  const midLength = value[5] === '9' ? 9 : 6;
+
+  const MID = value.substring(5, 5 + midLength);
+  const serialNumber = value.substring(5 + midLength, 20);
+  const routingCode = value.substring(20, 31);
+
+  return {
+    valid: true,
+    barcodeId,
+    serviceTypeId,
+    MID,
+    midLength,
+    serialNumber,
+    routingCode,
+    originalIMB: value,
   };
+};
+
+  // const parseIMB = (imb) => {
+  //   const value = String(imb || '').trim().replace(/^"|"$/g, '');
+  //   if (!/^\d{31}$/.test(value)) {
+  //     return { valid: false, error: `Invalid IMb. Expected 31 digits, received "${value}"` };
+  //   }
+  //   return {
+  //     valid: true,
+  //     barcodeId: value.substring(0, 2),
+  //     serviceTypeId: value.substring(2, 5),
+  //     MID: value.substring(5, 14),
+  //     serialNumber: value.substring(14, 20),
+  //     routingCode: value.substring(20, 31),
+  //     originalIMB: value,
+  //   };
+  // };
 
   const parseCSVText = (text) => {
     const rows = [];
@@ -623,160 +681,280 @@ if (name === 'targetUrl') {
     return rows;
   };
 
-  const processCsv = async (file, forcedType = null) => {
-    if (!file) return;
-    toast.dismiss();
+const processCsv = async (file, forcedType = null, forceAuto = false) => {
+  if (!file) return;
 
-    const isCsv = file.type === 'text/csv' || file.name.toLowerCase().endsWith('.csv');
-    if (!isCsv) {
-      alert('Please upload a CSV file.');
+  toast.dismiss();
+
+  const isCsv =
+    file.type === 'text/csv' ||
+    file.name.toLowerCase().endsWith('.csv');
+
+  if (!isCsv) {
+    alert('Please upload a CSV file.');
+    return;
+  }
+
+  try {
+    const text = await file.text();
+    const rows = parseCSVText(text);
+
+    if (rows.length < 2) {
+      alert('The CSV does not contain any mailpieces.');
       return;
     }
 
-    try {
-      const text = await file.text();
-      const rows = parseCSVText(text);
+    const headers = rows[0].map((h) =>
+      String(h).trim().toLowerCase()
+    );
 
-      if (rows.length < 2) {
-        alert('The CSV does not contain any mailpieces.');
-        return;
-      }
+    const imbIndex = headers.findIndex(
+      (h) =>
+        h === 'imb' ||
+        h === 'imbbarcode' ||
+        h === 'intelligentmailbarcode' ||
+        h === 'intelligent_mail_barcode'
+    );
 
-      const headers = rows[0].map((h) => String(h).trim().toLowerCase());
-      const imbIndex = headers.findIndex(
-        (h) =>
-          h === 'imb' ||
-          h === 'imbbarcode' ||
-          h === 'intelligentmailbarcode' ||
-          h === 'intelligent_mail_barcode'
-      );
-
-      if (imbIndex === -1) {
-        toast.error(
-          <div>
-            Could not find an "imb" column in the CSV.
-            <br />
-            Please upload one MID per campaign.
-          </div>,
-          { style: { width: '500px', maxWidth: 'unset' }, autoClose: false, closeButton: true }
-        );
-        return;
-      }
-
-      const mailpieces = [];
-      const invalidRows = [];
-
-      rows.slice(1).forEach((row, index) => {
-        const csvRowNumber = index + 2;
-        const imb = String(row[imbIndex] || '').trim();
-        if (!imb) {
-          invalidRows.push({ row: csvRowNumber, error: 'IMb is empty' });
-          return;
+    if (imbIndex === -1) {
+      toast.error(
+        <div>
+          Could not find an "imb" column in the CSV.
+          <br />
+          Please upload one MID per campaign.
+        </div>,
+        {
+          style: { width: '500px', maxWidth: 'unset' },
+          autoClose: false,
+          closeButton: true,
         }
-        const parsed = parseIMB(imb);
-        if (!parsed.valid) {
-          invalidRows.push({ row: csvRowNumber, imb, error: parsed.error });
-          return;
-        }
-        mailpieces.push({ csvRow: csvRowNumber, ...parsed });
-      });
-
-      if (mailpieces.length === 0) {
-        toast.warning(<div>No valid 31-digit IMbs were found in the uploaded file.</div>);
-        return;
-      }
-
-      const uniqueMIDs = [...new Set(mailpieces.map((m) => m.MID))];
-      if (uniqueMIDs.length > 1) {
-        toast.error(
-          <div>
-            Multiple MIDs were found in this mail list:
-            <br />
-            {uniqueMIDs.join(', ')}
-            <br />
-            Please upload one MID per campaign.
-          </div>,
-          { style: { width: '500px', maxWidth: 'unset' }, autoClose: false, closeButton: true }
-        );
-        return;
-      }
-
-      const MID = uniqueMIDs[0];
-      const serialNumbers = mailpieces
-        .map((m) => m.serialNumber)
-        .sort((a, b) => Number(a) - Number(b));
-
-      const duplicateSerials = serialNumbers.filter(
-        (s, i) => serialNumbers.indexOf(s) !== i
       );
-      const uniqueDuplicateSerials = [...new Set(duplicateSerials)];
-
-      const campaignType = forcedType || formData.campaignType;
-      const isA01 = campaignType === 'A01';
-      const isA03 = campaignType === 'A03';
-
-      let startSerial = '';
-      let endSerial = '';
-      let hasSerialGaps = false;
-
-if (isA03) {
-  startSerial = serialNumbers[0];
-  endSerial = serialNumbers[serialNumbers.length - 1];
-
-  for (let i = 1; i < serialNumbers.length; i++) {
-    if (Number(serialNumbers[i]) !== Number(serialNumbers[i - 1]) + 1) {
-      hasSerialGaps = true;
-      break;
+      return;
     }
+
+    const mailpieces = [];
+    const invalidRows = [];
+
+    rows.slice(1).forEach((row, index) => {
+      const csvRowNumber = index + 2;
+      const imb = String(row[imbIndex] || '').trim();
+
+      if (!imb) {
+        invalidRows.push({
+          row: csvRowNumber,
+          error: 'IMb is empty',
+        });
+        return;
+      }
+
+      const parsed = parseIMB(imb);
+
+      if (!parsed.valid) {
+        invalidRows.push({
+          row: csvRowNumber,
+          imb,
+          error: parsed.error,
+        });
+        return;
+      }
+
+      mailpieces.push({
+        csvRow: csvRowNumber,
+        ...parsed,
+      });
+    });
+
+    if (mailpieces.length === 0) {
+      toast.warning(
+        'No valid 31-digit IMbs were found in the uploaded file.'
+      );
+      return;
+    }
+
+    // --------------------------------------------------
+    // Validate MID consistency
+    // --------------------------------------------------
+
+    const uniqueMIDs = [
+      ...new Set(mailpieces.map((m) => m.MID)),
+    ];
+
+    if (uniqueMIDs.length > 1) {
+      toast.error(
+        <div>
+          Multiple MIDs were found in this mail list:
+          <br />
+          {uniqueMIDs.join(', ')}
+          <br />
+          Please upload one MID per campaign.
+        </div>,
+        {
+          style: { width: '500px', maxWidth: 'unset' },
+          autoClose: false,
+          closeButton: true,
+        }
+      );
+      return;
+    }
+
+    const MID = uniqueMIDs[0];
+    const midLength = mailpieces[0].midLength;
+
+    // --------------------------------------------------
+    // Analyze serial numbers
+    // --------------------------------------------------
+
+    const serialNumbers = mailpieces
+      .map((m) => m.serialNumber)
+      .sort((a, b) => Number(a) - Number(b));
+
+    const uniqueSerialNumbers = [
+      ...new Set(serialNumbers),
+    ];
+
+    const duplicateSerials = serialNumbers.filter(
+      (s, i) => serialNumbers.indexOf(s) !== i
+    );
+
+    const uniqueDuplicateSerials = [
+      ...new Set(duplicateSerials),
+    ];
+
+    // Find the largest uninterrupted consecutive run.
+    let largestSequentialRun = 1;
+    let currentSequentialRun = 1;
+
+    for (let i = 1; i < uniqueSerialNumbers.length; i++) {
+      const previous = Number(uniqueSerialNumbers[i - 1]);
+      const current = Number(uniqueSerialNumbers[i]);
+
+      if (current === previous + 1) {
+        currentSequentialRun++;
+      } else {
+        largestSequentialRun = Math.max(
+          largestSequentialRun,
+          currentSequentialRun
+        );
+
+        currentSequentialRun = 1;
+      }
+    }
+
+    largestSequentialRun = Math.max(
+      largestSequentialRun,
+      currentSequentialRun
+    );
+
+    const sequentialPercentage =
+      (largestSequentialRun / uniqueSerialNumbers.length) * 100;
+
+    // --------------------------------------------------
+    // Determine campaign type
+    // --------------------------------------------------
+
+const isAuto =
+  forceAuto ||
+  (!forcedType && (formData.entryMode || 'auto') === 'auto');
+
+    const campaignType = forcedType
+      ? forcedType
+      : isAuto
+        ? sequentialPercentage >= 90
+          ? 'A03'
+          : 'A03'
+        : formData.campaignType;
+
+    const isA01 = campaignType === 'A01';
+    const isA03 = campaignType === 'A03';
+
+    // --------------------------------------------------
+    // Determine serial range
+    // --------------------------------------------------
+
+    let startSerial = '';
+    let endSerial = '';
+    let hasSerialGaps = false;
+
+    if (isA03) {
+      // Use the lowest and highest serials from the
+      // entire file, not just the largest consecutive run.
+      startSerial = uniqueSerialNumbers[0];
+      endSerial =
+        uniqueSerialNumbers[uniqueSerialNumbers.length - 1];
+
+      hasSerialGaps =
+        largestSequentialRun !== uniqueSerialNumbers.length;
+    }
+
+    // A03 cannot use duplicate serial numbers.
+    if (isA03 && uniqueDuplicateSerials.length > 0) {
+      toast.warning(
+        `CSV cannot contain duplicate serial numbers: ${
+          uniqueDuplicateSerials.join(', ')
+        }. The CSV list has been cleared.`,
+        { autoClose: false }
+      );
+
+      resetCsvList();
+      return;
+    }
+
+    // --------------------------------------------------
+    // Save results
+    // --------------------------------------------------
+
+    setCsvResults({
+      fileName: file.name,
+      totalRows: rows.length - 1,
+      validMailpieces: mailpieces.length,
+      invalidMailpieces: invalidRows.length,
+
+      MID,
+      midLength,
+
+      campaignType,
+
+      startSerial: isA03 ? startSerial : '',
+      endSerial: isA03 ? endSerial : '',
+
+      serialCount: uniqueSerialNumbers.length,
+      largestSequentialRun,
+      sequentialPercentage: Number(
+        sequentialPercentage.toFixed(2)
+      ),
+
+      hasSerialGaps,
+      duplicateSerials: uniqueDuplicateSerials,
+
+      mailpieces,
+      invalidRows,
+    });
+
+    setFormData((prev) => ({
+      ...prev,
+      mid: MID,
+      serialStart: isA03 ? startSerial : '',
+      serialEnd: isA03 ? endSerial : '',
+      csvFile: file,
+      campaignType,
+    }));
+
+    setCsvFileName(file.name);
+
+    if (isAuto) {
+    
+    //   toast.success(
+    //     `CSV analyzed: ${midLength}-digit MID detected. ${
+    //       sequentialPercentage.toFixed(2)
+    //     }% sequential. Campaign selected: ${campaignType}.`
+    //   );
+     }
+  } catch (err) {
+    console.error('CSV processing error:', err);
+    toast.error(err.message || 'Unable to process the CSV file.');
   }
-}
-     
-      // A03 requires unique, continuous serial numbers.
-if (isA03 && uniqueDuplicateSerials.length > 0) {
-  toast.warning(
-    `Sequential campaigns cannot contain duplicate serial numbers: ${
-      uniqueDuplicateSerials.join(', ')
-    }. The CSV list has been cleared.`,
-    { autoClose: false }
-  );
+};
 
-  resetCsvList();
-  return;
-}
-
-
-
-      setCsvResults({
-        fileName: file.name,
-        totalRows: rows.length - 1,
-        validMailpieces: mailpieces?.length,
-        invalidMailpieces: invalidRows?.length,
-        MID,
-        campaignType,
-        startSerial: isA03 ? startSerial : '',
-        endSerial: isA03 ? endSerial : '',
-        serialCount: serialNumbers.length,
-        hasSerialGaps,
-        duplicateSerials: uniqueDuplicateSerials,
-        mailpieces,
-        invalidRows,
-      });
-
-      setFormData((prev) => ({
-        ...prev,
-        mid: MID,
-        serialStart: isA03 ? startSerial : '',
-        serialEnd: isA03 ? endSerial : '',
-        csvFile: file,
-        campaignType,
-      }));
-
-      setCsvFileName(file.name);
-    } catch (err) {
-      console.error('CSV processing error:', err);
-      alert(err.message || 'Unable to process the CSV file.');
-    }
-  };
 
   // ── Manual IMB helpers ──────────────────────────────────────────
   const openManualModal = () => {
@@ -1050,6 +1228,56 @@ const newFileName = hasExisting
     }
   };
 
+const determineUspsShape = (length, height) => {
+  const l = Number(length);
+  const h = Number(height);
+
+  if (!l || !h || l <= 0 || h <= 0) {
+    return null;
+  }
+
+  const longSide = Math.max(l, h);
+  const shortSide = Math.min(l, h);
+  const aspectRatio = longSide / shortSide;
+
+  // USPS postcard size range
+  if (
+    longSide >= 5 &&
+    longSide <= 6 &&
+    shortSide >= 3.5 &&
+    shortSide <= 4.25
+  ) {
+    return 'Card';
+  }
+
+  // USPS letter size range
+  if (
+    longSide >= 5 &&
+    longSide <= 11.5 &&
+    shortSide >= 3.5 &&
+    shortSide <= 6.125 &&
+    aspectRatio >= 1.3 &&
+    aspectRatio <= 2.5
+  ) {
+    return 'Letter';
+  }
+
+  // USPS flat size range
+  if (
+    longSide >= 11.5 &&
+    longSide <= 15 &&
+    shortSide >= 6.125 &&
+    shortSide <= 12 &&
+    aspectRatio >= 1.3 &&
+    aspectRatio <= 2.5
+  ) {
+    return 'Flat';
+  }
+
+  return 'Review';
+};
+
+
 const validate = () => {
   const newErrors = {};
 
@@ -1068,13 +1296,15 @@ const validate = () => {
   ) {
     newErrors.campaignType = 'Please select a valid campaign type';
   }
+const selectedShape = getMailpieceShape();
 
-  if (!['Letter', 'Card', 'Flat'].includes(formData.mailpieceShape)) {
-    newErrors.mailpieceShape = 'Please select a mailpiece shape';
-  }
-
+if (!formData.mailpieceSize) {
+  newErrors.mailpieceSize = 'Please select a mailpiece size';
+} else if (!selectedShape || selectedShape === 'Review') {
+  newErrors.mailpieceSize = 'Please enter a valid USPS mailpiece size';
+}
   // Active campaigns do not require start-date validation.
-  if (formData.status !== 'ACTIVE' && !formData.startDate) {
+  if (formData?.status !== 'ACTIVE' && !formData.startDate) {
     newErrors.startDate = 'Start date is required';
   }
 
@@ -1083,7 +1313,7 @@ const validate = () => {
   }
 
   if (
-    formData.status !== 'ACTIVE' &&
+    formData?.status !== 'ACTIVE' &&
     formData.startDate &&
     formData.startDate < getTomorrow()
   ) {
@@ -1156,16 +1386,31 @@ const handleSubmit = async (e) => {
 
   setShowValidationSummary(false);
 
+    const shape = getMailpieceShape();
+
+  if (!shape || shape === 'Review') {
+    toast.error('Please enter a valid USPS mailpiece size.');
+    return;
+  }
+
+  const mailpieceShape =
+    shape === 'Letter' ? 'LT' :
+    shape === 'Card' ? 'CD' :
+    shape === 'Flat' ? 'FL' : null;
+
   const isA01 = formData.campaignType === 'A01';
   const isA03 = formData.campaignType === 'A03';
 
   // Keep the CSV file separate from the USPS payload.
-  const {
-    csvFile,
-    rideAlongImage,
-    representativeImage,
-    ...campaignFields
-  } = formData;
+ const {
+  csvFile,
+  rideAlongImage,
+  representativeImage,
+  mailpieceSize,
+  customLength,
+  customHeight,
+  ...campaignFields
+} = formData;
 
   // A01 campaigns use IMBs rather than an A03 serial range.
   const barcodes =
@@ -1216,14 +1461,18 @@ rideAlong:
 ...(representativeImage && {
   replacementImage: representativeImage,
 }),
-    mailpieceShape:
-      formData.mailpieceShape === 'Letter'
-        ? 'LT'
-        : ['Card', 'Postcard'].includes(formData.mailpieceShape)
-          ? 'CD'
-          : formData.mailpieceShape === 'Flat'
-            ? 'FL'
-            : formData.mailpieceShape,
+    mailpieceSize: formData.mailpieceSize,
+
+  // USPS-compatible value
+  mailpieceShape: getMailpieceShape() === 'Letter'
+    ? 'LT'
+    : getMailpieceShape() === 'Card'
+      ? 'CD'
+      : 'FL',
+
+  // Keep custom dimensions if applicable
+  customLength: formData.customLength,
+  customHeight: formData.customHeight,
             ...(removeRepresentativeImage && {
   removeRepresentativeImage: true,
 }),
@@ -1288,6 +1537,21 @@ if (csvFile) {
     csvFormData.append("campaignID", campaignID);
     csvFormData.append("customer", user.company?._id);
     csvFormData.append("recordCount", String(recordCount));
+
+    console.log("CSV upload FormData:");
+
+for (const [key, value] of csvFormData.entries()) {
+  console.log(
+    key,
+    value instanceof File
+      ? {
+          name: value.name,
+          size: value.size,
+          type: value.type,
+        }
+      : value
+  );
+}
 
     try {
       await api.post(`campaigns/upload-csv`,csvFormData);
@@ -1435,6 +1699,33 @@ navigate("/informed");
     );
   }
 
+
+  const getMailpieceShape = () => {
+  if (formData.mailpieceSize === 'CUSTOM') {
+    return determineUspsShape(
+      formData.customLength,
+      formData.customHeight
+    );
+  }
+
+  if (formData.mailpieceSize?.startsWith('CARD_')) {
+    return 'Card';
+  }
+
+  if (formData.mailpieceSize?.startsWith('LETTER_')) {
+    return 'Letter';
+  }
+
+  if (formData.mailpieceSize?.startsWith('FLAT_')) {
+    return 'Flat';
+  }
+
+  return null;
+};
+
+
+console.log(formData)
+
   return (
     <div className="dashboard">
        {isSubmitting && (
@@ -1467,6 +1758,46 @@ navigate("/informed");
       </div>
     )}
 
+{formData?.status === "ACTIVE" && (
+  <div className="campaign-locked-notice">
+    <strong>Campaign is Active</strong>
+  <p>
+  This campaign is currently Active. No changes may be made at this time.
+  <br />
+  If you need to cancel this campaign, you may do so from the{' '}
+  <span
+    className="hand underline"
+    role="button"
+    tabIndex={0}
+    onClick={() => navigate('/informed')}
+    onKeyDown={(e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        navigate('/informed');
+      }
+    }}
+  >
+    Campaign Dashboard
+  </span>
+  {' '}or by clicking{' '}
+ <span
+  className="hand underline"
+  role="button"
+  tabIndex={0}
+  onClick={handleCurrentCampaignAction}
+  onKeyDown={(e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      handleCurrentCampaignAction();
+    }
+  }}
+>
+  HERE
+</span>
+  .
+</p>
+  </div>
+)}
       {/* Header */}
       <div className="dashboard-header">
         <div>
@@ -1573,19 +1904,209 @@ navigate("/informed");
               </>}
             </div>
 </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-5">
 
+<div className="form-group">
+  <label htmlFor="mailpieceSize">
+    Mailpiece Size <span className="required">*</span>
+  </label>
+
+  <select
+    name="mailpieceSize"
+    id="mailpieceSize"
+    value={formData.mailpieceSize || ''}
+    onChange={handleChange}
+  >
+    <option value="">Select Mailpiece Size</option>
+
+    <optgroup label="Cards / Postcards">
+      <option value="CARD_4X6">4 × 6 – Standard Postcard</option>
+      <option value="CARD_5X7">5 × 7 – Oversized Postcard</option>
+      <option value="CARD_6X9">6 × 9 – Large Postcard</option>
+    </optgroup>
+
+    <optgroup label="Letters">
+      <option value="LETTER_10">#10 Envelope – 9.5 × 4.125</option>
+      <option value="LETTER_6X9">6 × 9 – Standard Envelope</option>
+      <option value="LETTER_6X11">6 × 11 – Large Letter</option>
+    </optgroup>
+
+    <optgroup label="Flats">
+      <option value="FLAT_9X12">9 × 12 – Large Envelope</option>
+      <option value="FLAT_10X13">10 × 13 – Catalog / Large Flat</option>
+    </optgroup>
+
+    <option value="CUSTOM">Custom Size</option>
+  </select>
+{formData.mailpieceSize === 'CUSTOM' && (
+  <div className="custom-mailpiece-size">
+    <div className="custom-size-fields">
+
+      <div className="form-group">
+        <label htmlFor="customHeight">
+          Height (inches)
+        </label>
+
+        <input
+          type="number"
+          name="customHeight"
+          id="customHeight"
+          min="0"
+          step="0.001"
+          value={formData.customHeight || ''}
+          onChange={handleChange}
+          placeholder="Enter height"
+        />
+      </div>
+
+      <div className="form-group">
+        <label htmlFor="customLength">
+          Length (inches)
+        </label>
+
+        <input
+          type="number"
+          name="customLength"
+          id="customLength"
+          min="0"
+          step="0.001"
+          value={formData.customLength || ''}
+          onChange={handleChange}
+          placeholder="Enter length"
+        />
+      </div>
+
+      <div className="usps-shape-result">
+        <label>&nbsp;</label>
+
+        {(() => {
+          const shape = determineUspsShape(
+            formData.customLength,
+            formData.customHeight
+          );
+
+          return (
+            <div className="shape-value">
+              {shape === 'Letter' && 'Letter'}
+              {shape === 'Card' && 'Card'}
+              {shape === 'Flat' && 'Flat'}
+              {shape === 'Review' && 'N/A'}
+              {!shape && 'Enter dimensions'}
+            </div>
+          );
+        })()}
+      </div>
+
+    </div>
+  </div>
+)}
+</div>
+
+
+
+            <div className="form-group">
+              <label>
+                Start Date <span className="required">*</span>
+              </label>
+
+              <input
+                type="date"
+                name="startDate"
+                value={formData.startDate || ''}
+                onChange={handleChange}
+                min={getTomorrow()}
+                disabled={formData?.status === 'ACTIVE'}
+              />
+
+              {errors.startDate && (
+                <p className="field-error">
+                  {errors.startDate}
+                </p>
+              )}
+            </div>
+
+
+            <div className="form-group">
+              <label>
+                End Date <span className="required">*</span>
+              </label>
+
+              <input
+                type="date"
+                name="endDate"
+                value={formData.endDate || ''}
+                onChange={handleChange}
+                min={formData.startDate || getTomorrow()}
+              />
+
+              {errors.endDate && (
+                <p className="field-error">
+                  {errors.endDate}
+                </p>
+              )}
+            </div>
+
+          </div>
+  
+          <div className="form-group mt-5" >
+            <label>
+              Target URL <span className="required">*</span>
+            </label>
+          <div style={{ display: 'flex', alignItems: 'stretch' }}>
+  <span
+    style={{
+      display: 'flex',
+      alignItems: 'center',
+      padding: '0 10px',
+      background: '#f1f5f9',
+      border: '1px solid #cbd5e1',
+      borderRight: 'none',
+      borderRadius: '6px 0 0 6px',
+      color: '#64748b',
+      fontSize: '.9rem',
+      whiteSpace: 'nowrap',
+    }}
+  >
+    https://
+  </span>
+  <input
+    type="text"
+    inputMode="url"
+    name="targetUrl"
+  value={(formData.targetUrl || '').replace(/^https:\/\//i, '')}
+    onChange={handleChange}
+    placeholder="www.example.com/landing-page"
+   className="rounded-r-md flex-1 min-w-0 max-w-[90vw] md:max-w-[40vw]"
+  />
+</div>
+            {errors.targetUrl && <p className="field-error">{errors.targetUrl}</p>}
+            <p className="help-text mt-1" style={{ fontSize: '.9rem' }}>
+  Must lead to a page related to the mailpiece. Test link{' '}
+  <a
+    style={{ fontWeight: 'bold', textDecoration: 'underline', color: '#1a4f9c' }}
+    href={formData?.targetUrl || 'about:blank'}
+    target="_blank"
+    rel="noopener noreferrer"
+  >
+    HERE
+  </a>{' '}
+  or click ridealong image in phone preview.
+</p>
+            
+          </div>
+       
         </section>
 
         {/* ── Campaign Images ──────────────────────────────── */}
-      <section id="campaign-images" className="card">
-  <div className="card-header">
+      <section id="campaign-images" className="card" >
+  <div className="card-header" style={{marginBottom:'-10px'}}>
     <h2>Campaign Images</h2>
   </div>
 
          <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-6">
   <div className="grid grid-cols-1 gap-4 content-start">
             {/* Representative */}
-            <div >
+            <div className="mt-6">
               <label>Representative Image</label>
               <p className="help-text">Max 780×500 • JPEG • Under 200KB • Optional for letters/cards, required for flats</p>
  <div className="flex gap-3 items-start">
@@ -1694,54 +2215,7 @@ navigate("/informed");
               {errors.representativeImage && <p className="field-error">{errors.representativeImage}</p>}
             </div>
 
-        <section className="card">
-          <div className="form-group">
-            <label>
-              Target URL <span className="required">*</span>
-            </label>
-          <div style={{ display: 'flex', alignItems: 'stretch' }}>
-  <span
-    style={{
-      display: 'flex',
-      alignItems: 'center',
-      padding: '0 10px',
-      background: '#f1f5f9',
-      border: '1px solid #cbd5e1',
-      borderRight: 'none',
-      borderRadius: '6px 0 0 6px',
-      color: '#64748b',
-      fontSize: '.9rem',
-      whiteSpace: 'nowrap',
-    }}
-  >
-    https://
-  </span>
-  <input
-    type="text"
-    inputMode="url"
-    name="targetUrl"
-  value={(formData.targetUrl || '').replace(/^https:\/\//i, '')}
-    onChange={handleChange}
-    placeholder="www.example.com/landing-page"
-    style={{ borderRadius: '0 6px 6px 0', flex: 1, minWidth: 0 }}
-  />
-</div>
-            {errors.targetUrl && <p className="field-error">{errors.targetUrl}</p>}
-            <p className="help-text mt-1" style={{ fontSize: '.9rem' }}>
-  Must lead to a page related to the mailpiece. Test link{' '}
-  <a
-    style={{ fontWeight: 'bold', textDecoration: 'underline', color: '#1a4f9c' }}
-    href={formData?.targetUrl || 'about:blank'}
-    target="_blank"
-    rel="noopener noreferrer"
-  >
-    HERE
-  </a>{' '}
-  or click ridealong image in phone preview.
-</p>
-            
-          </div>
-        </section>
+  
           </div>
   <div className="lg:sticky lg:top-4 self-start">
     <InformedDeliveryPhonePreview
@@ -1757,487 +2231,425 @@ navigate("/informed");
 
         {/* ── Mailer ID & Serial Range ─────────────────────── */}
     
-<section className="card">
+
+
+<section className="card" >
   <div className="card-header">
     <h2>Mailer ID & Serial Range</h2>
   </div>
 
-{/* ROW 2: Mailpiece Shape and Campaign Dates */}
-<div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+ <div className="flex items-center  gap-3">
 
-  <div className="form-group">
-    <label htmlFor="mailpieceShape">
-      Mailpiece Shape <span className="required">*</span>
-    </label>
+          <div style={{maxWidth:'60%'}}>
+            <p className="font-semibold text-slate-700">
+              Processing Mode
+            </p>
+              <p className="text-sm text-slate-500">
+{
+  formData.entryMode === "auto" ? "Automatically selects the appropriate campaign type for you. If you need to target an entire Mailer ID (MID), select that campaign type manually."
+ : "Manually enter the Mailer ID and campaign type for this mailing. Use this option when you already know the campaign details to set up a MID-level campaign." 
+ }
+</p>
+          </div>
 
-    <select
-      name="mailpieceShape"
-      id="mailpieceShape"
-      value={formData.mailpieceShape || ''}
-      onChange={handleChange}
-    >
-      <option value="">Select Mailpiece Shape</option>
-      <option value="Letter">Letter</option>
-      <option value="Card">Postcard / Card</option>
-      <option value="Flat">Flat</option>
-    </select>
+          <div className="flex flex-shrink-0 rounded-lg bg-slate-100 p-1">
 
-    {errors.mailpieceShape && (
-      <p className="field-error">{errors.mailpieceShape}</p>
-    )}
-  </div>
+            <button
+            type="button"
+          onClick={() => {
+  setFormData(prev => ({
+    ...prev,
+    entryMode: 'auto',
+    ...(csvResults?.campaignType
+      ? { campaignType: csvResults.campaignType }
+      : {})
+  }));
 
-  <div className="form-group">
-    <label>
-      Start Date <span className="required">*</span>
-    </label>
+  if (formData.csvFile) {
+    processCsv(formData.csvFile, null, true);
+  }
+}}
+              className={`rounded-md px-4 py-2 text-sm font-semibold transition ${
+                (formData.entryMode || 'auto') === 'auto'
+                  ? 'bg-emerald-600 text-white shadow-sm'
+                  : 'text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              Auto
+            </button>
 
-    <input
-      type="date"
-      name="startDate"
-      value={formData.startDate || ''}
-      onChange={handleChange}
-      min={getTomorrow()}
-      disabled={formData.status === 'ACTIVE'}
-    />
+            <button
+              type="button"
+              onClick={() =>
+                setFormData(prev => ({
+                  ...prev,
+                  entryMode: 'manual',
+                  campaignType: 'A02',
+                  serialStart: '',
+                  serialEnd: ''
+                }))
+              }
+              className={`rounded-md px-4 py-2 text-sm font-semibold transition ${
+                formData.entryMode === 'manual'
+                  ? 'bg-emerald-600 text-white shadow-sm'
+                  : 'text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              Manual
+            </button>
 
-    {errors.startDate && (
-      <p className="field-error">{errors.startDate}</p>
-    )}
-  </div>
+          </div>
+        </div>
+  <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-3">
 
-  <div className="form-group">
-    <label>
-      End Date <span className="required">*</span>
-    </label>
+    {/* LEFT COLUMN: CSV UPLOAD */}
+    <div >
 
-    <input
-      type="date"
-      name="endDate"
-      value={formData.endDate || ''}
-      onChange={handleChange}
-      min={formData.startDate || getTomorrow()}
-    />
-
-    {errors.endDate && (
-      <p className="field-error">{errors.endDate}</p>
-    )}
-  </div>
-
-</div>
-  <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-5">
-
-    {/* LEFT COLUMN: CSV Upload */}
-    <div className="upload-card">
-      <label>CSV File (MID / Serials)</label>
-      <p className="help-text">
-        Upload to auto-fill MID and serial information
-      </p>
-
-      <div
-        onClick={() => csvInputRef.current?.click()}
-        onDragOver={(e) => handleDragOver(e, 'csv')}
-        onDragLeave={(e) => handleDragLeave(e, 'csv')}
-        onDrop={(e) => handleDrop(e, 'csv')}
-        className={`dropzone ${dragOver.csv ? 'dropzone-active' : ''}`}
-      >
-        <input
-          ref={csvInputRef}
-          type="file"
-          accept=".csv,text/csv"
-          className="hidden"
-          onChange={handleCsvChange}
-        />
-
-        <svg
-          className="dropzone-icon"
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth={1.5}
-            d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
-          />
-        </svg>
-
-        <p className="dropzone-text">
-          {dragOver.csv ? 'Drop CSV here' : 'Drag & drop or click'}
+{formData.campaignType}
+      <div className="upload-card">
+        <label>CSV File (MID / Serials)</label>
+        <p className="help-text">
+          Upload to auto-fill MID and serial information
         </p>
-      </div>
 
-     
-
-      {/* Uploaded File Information */}
-      {csvFileName && (
-        <div className="csv-result mt-4 rounded-xl border border-emerald-200 bg-white p-4 shadow-sm">
-          <div className="flex items-start gap-3">
-            <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-emerald-50">
-              <svg
-                className="h-6 w-6 text-emerald-600"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
-                />
-              </svg>
-            </div>
-
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold text-slate-800 break-words">
-                {csvFileName}
-              </p>
-              <p className="mt-1 text-xs text-slate-500">
-                {formData?.csvFile?.size
-                  ? `${(formData.csvFile.size / 1024).toFixed(1)} KB`
-                  : csvFileName.includes('Manual')
-                  ? 'Manual entry'
-                  : 'Loaded barcode list'}
-              </p>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => removeImage('csv')}
-              className="flex-shrink-0 rounded-lg px-2 py-1 text-sm font-medium text-red-500 hover:bg-red-50 hover:text-red-700"
-              aria-label="Remove CSV list"
-            >
-              Remove
-            </button>
-          </div>
-        </div>
-      )}
-    </div>
-
-
-
-  
-
-
-    {/* RIGHT COLUMN: Editable Campaign Information */}
-    <div className="space-y-6">
-
-      {/* ROW 1: Mailer ID and Campaign Type */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-5">
-        <div className="form-group">
-          <label>
-            Mailer ID (MID) <span className="required">*</span>
-          </label>
-          <input
-            type="number"
-            name="mid"
-            value={formData.mid || ''}
-            onChange={handleChange}
-            placeholder="6 or 9 digits"
-          />
-          {errors.mid && (
-            <p className="field-error">{errors.mid}</p>
-          )}
-        </div>
-
-        <div className="form-group">
-          <label htmlFor="campaignType">
-            Campaign Type <span className="required">*</span>
-          </label>
-         
-<select
-  name="campaignType"
-  id="campaignType"
-  value={formData.campaignType || ''}
-  onChange={(e) => {
-    const value = e.target.value;
-
-    setFormData((prev) => ({
-      ...prev,
-      campaignType: value,
-      ...(value !== 'A03'
-        ? { serialStart: '', serialEnd: '' }
-        : {}),
-    }));
-
-    setErrors((prev) => ({
-      ...prev,
-      campaignType: undefined,
-      serialStart: undefined,
-      serialEnd: undefined,
-    }));
-
-    if (formData.csvFile) {
-      processCsv(formData.csvFile, value);
-    }
-  }}
->
-
-            <option value="">Select Campaign Type</option>
-            <option value="A02">
-              MID Level Mail Campaigns – Mail Only
-            </option>
-            <option value="A03">
-              Serial-Range Level – Mail Only
-            </option>
-            <option value="A01">
-              Non-Sequential Barcodes – USPS Unavailable for 2026
-            </option>
-          </select>
-
-          {errors.campaignType && (
-            <p className="field-error">{errors.campaignType}</p>
-          )}
-        </div>
-      </div>
-
-{/* ROW 2: Serial fields only for A03; record count always visible */}
-<div
-  className={`grid grid-cols-1 ${
-    formData.campaignType === 'A03'
-      ? 'sm:grid-cols-3'
-      : 'sm:grid-cols-1'
-  } gap-4`}
->
-  {formData.campaignType === 'A03' && (
-    <>
-      <div className="form-group">
-        <label>Serial Start</label>
-        <input
-          type="number"
-          name="serialStart"
-          value={formData.serialStart || ''}
-          onChange={handleChange}
-          placeholder="Start serial"
-        />
-        {errors.serialStart && (
-          <p className="field-error">{errors.serialStart}</p>
-        )}
-      </div>
-
-      <div className="form-group">
-        <label>Serial End</label>
-        <input
-          type="number"
-          name="serialEnd"
-          value={formData.serialEnd || ''}
-          onChange={handleChange}
-          placeholder="End serial"
-        />
-        {errors.serialEnd && (
-          <p className="field-error">{errors.serialEnd}</p>
-        )}
-      </div>
-    </>
-  )}
-
-  <div className="form-group">
-    <span className="font-semibold text-slate-600">
-      Number of Records:
-    </span>{' '}
-    <span className="font-bold text-emerald-700">
-      {csvResults
-        ? (csvResults.validMailpieces ??
-           csvResults.mailpieces?.length ??
-           0)
-        : savedRecordCount}
-    </span>
-  </div>
-</div>
-
-      {/* <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="form-group">
-          <label>Serial Start</label>
-          <input
-            type="number"
-            name="serialStart"
-            value={formData.serialStart || ''}
-            onChange={handleChange}
-            placeholder={
-              formData.campaignType !== 'A03'
-                ? 'N/A'
-                : 'Start serial'
-            }
-            disabled={formData.campaignType !== 'A03'}
-          />
-          {errors.serialStart && (
-            <p className="field-error">{errors.serialStart}</p>
-          )}
-        </div>
-
-        <div className="form-group">
-          <label>Serial End</label>
-          <input
-            type="number"
-            name="serialEnd"
-            value={formData.serialEnd || ''}
-            onChange={handleChange}
-            placeholder={
-              formData.campaignType !== 'A03'
-                ? 'N/A'
-                : 'End serial'
-            }
-            disabled={formData.campaignType !== 'A03'}
-          />
-          {errors.serialEnd && (
-            <p className="field-error">{errors.serialEnd}</p>
-          )}
-        </div>
-
-        <div className="form-group">
-           <span className="font-semibold text-slate-600">
-              Valid IMb Records:
-            </span>{' '}
-      <span className="font-bold text-emerald-700">
-  {csvResults
-    ? (csvResults.validMailpieces ??
-       csvResults.mailpieces?.length ??
-       0)
-    : savedRecordCount}
-</span>
-
-          <p className="help-text">
-            Calculated from CSV or serial range.
-          </p>
-        </div>
-      </div> */}
-
-      {/* CSV validation summary */}
-      {csvResults && (
-        <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm">
-          <p>
-           
-             <span> {formData.campaignType === 'A01' && (
-        <button
-          type="button"
-          onClick={openManualModal}
-          className="manual-btn"
+        <div
+          onClick={() => csvInputRef.current?.click()}
+          onDragOver={(e) => handleDragOver(e, 'csv')}
+          onDragLeave={(e) => handleDragLeave(e, 'csv')}
+          onDrop={(e) => handleDrop(e, 'csv')}
+          className={`dropzone ${dragOver.csv ? 'dropzone-active' : ''}`}
         >
-          Enter IMBs Manually
-        </button>
-      )}</span>
+          <input
+            ref={csvInputRef}
+            type="file"
+            accept=".csv,text/csv,.xlsx,.xls"
+            className="hidden"
+            onChange={handleCsvChange}
+          />
+
+          <svg
+            className="dropzone-icon"
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={1.5}
+              d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
+            />
+          </svg>
+
+          <p className="dropzone-text">
+            {dragOver.csv ? 'Drop CSV here' : 'Drag & drop or click'}
           </p>
-         
         </div>
-      )}
+
+        {/* UPLOADED FILE INFORMATION */}
+        {csvFileName && (
+          <div className="csv-result mt-4 rounded-xl border border-emerald-200 bg-white p-4 shadow-sm">
+            <div className="flex items-start gap-3">
+
+              <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-emerald-50">
+                <svg
+                  className="h-6 w-6 text-emerald-600"
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={2}
+                    d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
+                  />
+                </svg>
+              </div>
+
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-slate-800 break-words">
+                  {csvFileName}
+                </p>
+
+                <p className="mt-1 text-xs text-slate-500">
+                  {formData?.csvFile?.size
+                    ? `${(formData.csvFile.size / 1024).toFixed(1)} KB`
+                    : csvFileName.includes('Manual')
+                    ? 'Manual entry'
+                    : 'Loaded barcode list'}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => removeImage('csv')}
+                className="flex-shrink-0 rounded-lg px-2 py-1 text-sm font-medium text-red-500 hover:bg-red-50 hover:text-red-700"
+                aria-label="Remove CSV list"
+              >
+                Remove
+              </button>
+
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* NUMBER OF RECORDS */}
+      <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 p-4" style={{marginTop:'-20px'}}>
+
+        <span className="font-semibold text-slate-600">
+          Number of Records
+        </span>
+
+        <span className="text-lg font-bold text-emerald-700">
+          {csvResults
+            ? (csvResults.validMailpieces ??
+               csvResults.mailpieces?.length ??
+               0)
+            : savedRecordCount}
+        </span>
+
+      </div>
+
     </div>
 
-        {/* CSV RECORD EDITOR */}
-      {/* {csvResults?.mailpieces && (
-        <div className="mt-4 rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
 
-          <div className="mb-2 flex items-center justify-between">
-            <div>
-              <h3 className="text-sm font-semibold text-slate-800">
-                Campaign Records
-              </h3>
-              <p className="text-xs text-slate-500">
-                {csvResults.mailpieces.length} records
-              </p>
+
+    {/* RIGHT COLUMN: MODE AND CAMPAIGN INFORMATION */}
+    <div className="space-y-6 pt-5">
+   {/* ROW 1: MAILPIECE SHAPE AND CAMPAIGN DATES */}
+
+
+      {/* ORIGINAL CAMPAIGN FIELDS */}
+      {formData.entryMode === 'manual' && (
+        <div className="space-y-6 ">
+
+       
+          {/* ROW 2: MAILER ID AND CAMPAIGN TYPE */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4" >
+
+            <div className="form-group" style={{marginTop:'10px'}}>
+              <label>
+                Mailer ID (MID) <span className="required">*</span>
+              </label>
+
+              <input
+                type="number"
+                name="mid"
+                value={formData.mid || ''}
+                onChange={handleChange}
+                placeholder="6 or 9 digits"
+              />
+
+              {errors.mid && (
+                <p className="field-error">
+                  {errors.mid}
+                </p>
+              )}
             </div>
 
-            <button
-              type="button"
-              onClick={openManualModal}
-              className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
-            >
-              + Add IMB
-            </button>
+<div className="form-group" style={{ marginTop: '10px' }}>
+  <label>
+    Campaign Type <span className="required">*</span>
+  </label>
+
+  <div className="flex rounded-lg bg-slate-100 p-1 gap-1">
+    <button
+      type="button"
+      onClick={() => {
+        setFormData((prev) => ({
+          ...prev,
+          campaignType: 'A03',
+        }));
+
+        setErrors((prev) => ({
+          ...prev,
+          campaignType: undefined,
+        }));
+
+        if (formData.csvFile) {
+          processCsv(formData.csvFile, 'A03');
+        }
+      }}
+      className={`flex-1 rounded-md px-4 py-2 text-sm font-semibold transition ${
+        formData.campaignType === 'A03'
+          ? 'bg-emerald-600 text-white shadow-sm'
+          : 'text-slate-600 hover:bg-slate-200'
+      }`}
+    >
+      1 to 1
+    </button>
+
+    <button
+      type="button"
+      onClick={() => {
+        setFormData((prev) => ({
+          ...prev,
+          campaignType: 'A02',
+          serialStart: '',
+          serialEnd: '',
+        }));
+
+        setErrors((prev) => ({
+          ...prev,
+          campaignType: undefined,
+          serialStart: undefined,
+          serialEnd: undefined,
+        }));
+
+        if (formData.csvFile) {
+          processCsv(formData.csvFile, 'A02');
+        }
+      }}
+      className={`flex-1 rounded-md px-4 py-2 text-sm font-semibold transition ${
+        formData.campaignType === 'A02'
+          ? 'bg-emerald-600 text-white shadow-sm'
+          : 'text-slate-600 hover:bg-slate-200'
+      }`}
+    >
+      1 to Many
+    </button>
+  </div>
+
+  {errors.campaignType && (
+    <p className="field-error">{errors.campaignType}</p>
+  )}
+</div>
+            {/* <div className="form-group" style={{marginTop:'10px'}}>
+              <label htmlFor="campaignType">
+                Campaign Type <span className="required">*</span>
+              </label>
+
+              <select
+                name="campaignType"
+                id="campaignType"
+                value={formData.campaignType || ''}
+                onChange={(e) => {
+                  const value = e.target.value;
+
+                  setFormData((prev) => ({
+                    ...prev,
+                    campaignType: value,
+                    ...(value !== 'A03'
+                      ? { serialStart: '', serialEnd: '' }
+                      : {}),
+                  }));
+
+                  setErrors((prev) => ({
+                    ...prev,
+                    campaignType: undefined,
+                    serialStart: undefined,
+                    serialEnd: undefined,
+                  }));
+
+                  if (formData.csvFile) {
+                    processCsv(formData.csvFile, value);
+                  }
+                }}
+              >
+               
+ <option value="A03">
+                 1 To 1
+                </option>
+                <option value="A02">
+                 1 to Many
+                </option>
+
+               
+
+              </select>
+
+              {errors.campaignType && (
+                <p className="field-error">
+                  {errors.campaignType}
+                </p>
+              )}
+            </div> */}
+
           </div>
 
-          <div className="max-h-64 overflow-y-auto rounded-lg border border-slate-200">
-            <table className="w-full text-left text-xs">
-              <thead className="sticky top-0 bg-slate-100 text-slate-600">
-                <tr>
-                  <th className="px-2 py-2">#</th>
-                  <th className="px-2 py-2">IMB</th>
-                  <th className="px-2 py-2 text-right">Actions</th>
-                </tr>
-              </thead>
 
-              <tbody>
-                {csvResults.mailpieces.map((m, index) => (
-                  <tr
-                    key={m.originalIMB}
-                    className="border-t border-slate-100"
-                  >
-                    <td className="px-2 py-2 text-slate-500">
-                      {index + 1}
-                    </td>
+          {/* ROW 3: SERIAL FIELDS AND RECORD COUNT */}
+          <div
+            className={`grid grid-cols-1 ${
+              formData.campaignType === 'A03'
+                ? 'sm:grid-cols-3'
+                : 'sm:grid-cols-1'
+            } gap-4`}
+          >
 
-                    <td className="px-2 py-2">
-                      {editingImb === m.originalIMB ? (
-                        <input
-                          value={editingImbValue}
-                          onChange={(e) =>
-                            setEditingImbValue(e.target.value)
-                          }
-                          className="w-full rounded border border-emerald-400 px-2 py-1 font-mono text-xs"
-                          maxLength={31}
-                          autoFocus
-                        />
-                      ) : (
-                        <span className="font-mono text-slate-700">
-                          {m.originalIMB}
-                        </span>
-                      )}
-                    </td>
+            {formData.campaignType === 'A03' && (
+              <>
+                <div className="form-group">
+                  <label>Serial Start</label>
 
-                    <td className="px-2 py-2 text-right whitespace-nowrap">
-                      {editingImb === m.originalIMB ? (
-                        <>
-                          <button
-                            type="button"
-                            onClick={saveMailpieceEdit}
-                            className="mr-2 font-semibold text-emerald-600"
-                          >
-                            Save
-                          </button>
+                  <input
+                    type="number"
+                    name="serialStart"
+                    value={formData.serialStart || ''}
+                    onChange={handleChange}
+                    placeholder="Start serial"
+                  />
 
-                          <button
-                            type="button"
-                            onClick={() => setEditingImb(null)}
-                            className="text-slate-500"
-                          >
-                            Cancel
-                          </button>
-                        </>
-                      ) : (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingImb(m.originalIMB);
-                              setEditingImbValue(m.originalIMB);
-                            }}
-                            className="mr-3 text-blue-600"
-                          >
-                            Edit
-                          </button>
+                  {errors.serialStart && (
+                    <p className="field-error">
+                      {errors.serialStart}
+                    </p>
+                  )}
+                </div>
 
-                          <button
-                            type="button"
-                            onClick={() => deleteMailpiece(m.originalIMB)}
-                            className="text-red-600"
-                          >
-                            Delete
-                          </button>
-                        </>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+
+                <div className="form-group">
+                  <label>Serial End</label>
+
+                  <input
+                    type="number"
+                    name="serialEnd"
+                    value={formData.serialEnd || ''}
+                    onChange={handleChange}
+                    placeholder="End serial"
+                  />
+
+                  {errors.serialEnd && (
+                    <p className="field-error">
+                      {errors.serialEnd}
+                    </p>
+                  )}
+                </div>
+              </>
+            )}
+
+
+
           </div>
 
-          <p className="mt-2 text-xs text-slate-400">
-            Scroll to view additional records.
-          </p>
+
+        
+          {/* {csvResults && (
+            <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm">
+
+              <p>
+                <span>
+                  {formData.campaignType === 'A01' && (
+                    <button
+                      type="button"
+                      onClick={openManualModal}
+                      className="manual-btn"
+                    >
+                      Enter IMBs Manually
+                    </button>
+                  )}
+                </span>
+              </p>
+
+            </div>
+          )} */}
+
         </div>
-      )} */}
+      )}
+
+    </div>
 
   </div>
 </section>
@@ -2248,11 +2660,11 @@ navigate("/informed");
 
 
         {/* Submit */}
-        <div className="pt-2">
+        <div className="flex justify-end">
           <button
             type="submit"
-            disabled={isSubmitting || isLoadingCampaign}
-           className="px-5 py-2.5 bg-blue-600 text-white font-medium rounded-lg hover:bg-blue-700 transition"
+            disabled={isSubmitting || isLoadingCampaign || formData?.status === "ACTIVE" }
+           className="px-5 py-2.5 bg-blue-600 text-white font-medium rounded-lg hover:bg-blue-700 transition "
           >
             {isSubmitting ? 'Saving…' : isEdit ? 'Update Campaign' : 'Submit Campaign'}
           </button>

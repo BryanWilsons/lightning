@@ -140,3 +140,70 @@ code {
     transform: translateY(0) scale(1);
   }
 }
+.custom-mailpiece-size {
+  width: 100%;
+  margin-top: 12px;
+}
+
+.custom-size-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  align-items: end;
+}
+
+.custom-size-fields .form-group {
+  width: 100%;
+  margin: 0;
+}
+
+.custom-size-fields input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.usps-shape-result {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.shape-value {
+  min-height: 38px;
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  border: 1px solid #ccc;
+  border-radius: 5px;
+  box-sizing: border-box;
+}
+
+@media (max-width: 650px) {
+  .custom-size-fields {
+    grid-template-columns: 1fr;
+  }
+}
+.campaign-locked-notice {
+  background: #e3ef09;
+  border: 1px solid #f0c36d;
+  border-radius: 8px;
+  padding: 14px 16px;
+  margin-bottom: 18px;
+  color: #7a4b00;
+}
+
+.campaign-locked-notice strong {
+  display: block;
+  margin-bottom: 4px;
+}
+
+.campaign-locked-notice p {
+  margin: 0;
+  font-size: 14px;
+}
+.hand{
+  cursor:pointer
+}
+.underline{
+  text-decoration: underline;
+}

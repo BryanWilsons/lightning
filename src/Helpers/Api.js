@@ -2,12 +2,10 @@ import axios from "axios";
 
 const api = axios.create({
  
- baseURL: "https://lightningapi-80f094000270.herokuapp.com/", // your backend URL
-  //baseURL: "http://localhost:5009", // your backend URL
-  withCredentials: true, // CRITICAL – sends the HttpOnly cookie
-  headers: {
-    "Content-Type": "application/json",
-  },
+ //baseURL: "https://lightningapi-80f094000270.herokuapp.com/", // your backend URL
+  baseURL: "http://localhost:5009", // your backend URL
+  //withCredentials: true, // CRITICAL – sends the HttpOnly cookie
+headers: {},
 });
 
 // These will be controlled by AuthContext

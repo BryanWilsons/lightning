@@ -7,6 +7,11 @@ import './Newjob.css';
 import CreateSelect from '../../Helpers/CreateSelect';
 import CsvSeedMapper from '../client/Permits/CSVMapper';
 import AddressListEditor from '../client/Permits/AddressListEditor';
+
+import { normalizedFacilities } from '../../util/Normalizedfacilities';
+import FacilitySearchSelect from '../../Helpers/FacilitySelector';
+
+
 import {
   Plus,
   Trash2,
@@ -14,6 +19,7 @@ import {
   CheckCircle,
   Upload
 } from 'lucide-react';
+import { toast } from 'react-toastify';
 
 const STEPS = [
   {
@@ -55,31 +61,30 @@ const NewJob = () => {
     mailOwner: '',
     mailProvider: '',
     dropShipCompany: '',
-    entryLocation: '',
+    entryLocation: null,
     palletSize: 'Regular',
-    trayType: 'Auto'
+    trayType: 'Auto',
+    growthIncentiveCredit: false,
+ballotMail: false,
+politicalMail: false,
+imBarcode: true,
+unevenThickness: false,
+promotion: '',
+informedDelivery: false,
+sustainability: false
   });
 
+  const [showAdvancedOptions, setShowAdvancedOptions] = useState(false);
   const [products, setProducts] = useState([]);
   const [permitHolders, setPermitHolders] = useState([]);
   const [mailOwners, setMailOwners] = useState([]);
   const [mailProviders, setMailProviders] = useState([]);
 const [showPrimaryImport, setShowPrimaryImport] = useState(true);
-const [showSuppressionImport, setShowSuppressionImport] = useState(true);
-const [showSeedImport, setShowSeedImport] = useState(true);
-
 const [editingPrimary, setEditingPrimary] = useState(false);
-const [editingSuppression, setEditingSuppression] = useState(false);
-const [editingSeed, setEditingSeed] = useState(false);
-
 const [primaryFiles, setPrimaryFiles] = useState([]);
-const [suppressionFiles, setSuppressionFiles] = useState([]);
-const [seedFiles, setSeedFiles] = useState([]);
 const wizardTopRef = useRef(null);
-
 const primaryImportRef = useRef(null);
-const suppressionImportRef = useRef(null);
-const seedImportRef = useRef(null);
+
 
 const [pendingScroll, setPendingScroll] = useState(null);
 const scrollToElement = (ref) => {
@@ -92,51 +97,34 @@ const scrollToElement = (ref) => {
 };
 
 const scrollToList = (list) => {
-  const refs = {
-    primary: primaryImportRef,
-    suppression: suppressionImportRef,
-    seed: seedImportRef
-  };
-
-  scrollToElement(refs[list]);
+  if (list === 'primary') {
+    scrollToElement(primaryImportRef);
+  }
 };
 
-// useEffect(() => {
-//   if (!pendingScroll) return;
 
-//   const refs = {
-//     primary: primaryImportRef,
-//     suppression: suppressionImportRef,
-//     seed: seedImportRef
-//   };
-
-//   const targetRef = refs[pendingScroll];
-
-//   if (targetRef?.current) {
-//     scrollToElement(targetRef);
-//     setPendingScroll(null);
-//   }
-// }, [
-//   pendingScroll,
-//   showPrimaryImport,
-//   showSuppressionImport,
-//   showSeedImport
-// ]);
-
-const handlePrimaryImport = (records, mode, fileName = 'Imported CSV') => {
+const handlePrimaryImport = (records, mode = 'add', fileName = 'Imported CSV') => {
   setPrimaryFiles(prev => {
-    if (!prev.length) {
-      return [{
-        id: createFileId(),
-        fileNames: [fileName],
-        records
-      }];
+    const newFile = {
+      id: createFileId(),
+      fileNames: [fileName],
+      records: records || []
+    };
+
+    if (mode === 'replace' || prev.length === 0) {
+      return [newFile];
     }
 
     return [{
       ...prev[0],
-      fileNames: [...(prev[0].fileNames || []), fileName],
-      records: [...prev[0].records, ...records]
+      fileNames: [
+        ...(prev[0].fileNames || []),
+        fileName
+      ],
+      records: [
+        ...(prev[0].records || []),
+        ...(records || [])
+      ]
     }];
   });
 
@@ -145,49 +133,7 @@ const handlePrimaryImport = (records, mode, fileName = 'Imported CSV') => {
   setTimeout(() => scrollToList('primary'), 100);
 };
 
-const handleSuppressionImport = (records, mode, fileName = 'Imported CSV') => {
-  setSuppressionFiles(prev => {
-    if (!prev.length) {
-      return [{
-        id: createFileId(),
-        fileNames: [fileName],
-        records
-      }];
-    }
 
-    return [{
-      ...prev[0],
-      fileNames: [...(prev[0].fileNames || []), fileName],
-      records: [...prev[0].records, ...records]
-    }];
-  });
-
-  setShowSuppressionImport(false);
-
-  setTimeout(() => scrollToList('suppression'), 100);
-};
-
-const handleSeedImport = (records, mode, fileName = 'Imported CSV') => {
-  setSeedFiles(prev => {
-    if (!prev.length) {
-      return [{
-        id: createFileId(),
-        fileNames: [fileName],
-        records
-      }];
-    }
-
-    return [{
-      ...prev[0],
-      fileNames: [...(prev[0].fileNames || []), fileName],
-      records: [...prev[0].records, ...records]
-    }];
-  });
-
-  setShowSeedImport(false);
-
-  setTimeout(() => scrollToList('seed'), 100);
-};
 
 const updateFileRecords = (setFiles, fileId, records) => {
   setFiles(prev =>
@@ -228,7 +174,8 @@ const getAllRecords = files =>
       const [
         permitHoldersRes,
         mailOwnersRes,
-        mailProvidersRes
+        mailProvidersRes,
+        productsRes
       ] = await Promise.all([
         api.post('/permits/getpermitholders', {
           id: companyId
@@ -238,12 +185,17 @@ const getAllRecords = files =>
         }),
         api.post('/permits/getmailproviders', {
           id: companyId
-        })
+        }),
+  api.post('/products/', {
+    id: companyId
+  })
       ]);
 
       setPermitHolders(permitHoldersRes.data || []);
       setMailOwners(mailOwnersRes.data || []);
       setMailProviders(mailProvidersRes.data || []);
+      console.log(productsRes.data.products || [])
+      setProducts(productsRes.data.products || []);
 
     } catch (error) {
       console.error('Error loading permit data:', error);
@@ -339,216 +291,278 @@ const goBack = () => {
   // --------------------------------
 
   const renderJobInformation = () => (
-    <>
-      <div className="wizard-section">
-        <div className="wizard-section-heading">
-          <div>
-            <h3>Job Details</h3>
-            <p>Start with the basic information about this job.</p>
-          </div>
-        </div>
+  <div className="job-information-layout">
 
-        <div className="wizard-form-grid">
-          <div className="form-group full-width">
-            <label>Job Description / Title</label>
-            <input
-              type="text"
-              value={form.title}
-              onChange={e =>
-                updateField('title', e.target.value)
-              }
-              placeholder="Enter job description"
-            />
-          </div>
-
-          <CreateSelect
-            label="Product"
-            value={form.product}
-            options={products}
-            onChange={value =>
-              updateField('product', value)
-            }
-            createPath="/permits/product?tab=products"
-            placeholder="Select Product"
-            getOptionLabel={item => item.name}
-            returnType="product"
-            returnData={form}
-          />
-
-          <div className="form-group">
-            <label>Mail Class</label>
-            <select
-              value={form.mailClass}
-              onChange={e =>
-                updateField('mailClass', e.target.value)
-              }
-            >
-              <option value="">Select Mail Class</option>
-              <option value="First-Class">First-Class</option>
-              <option value="Standard">Standard</option>
-              <option value="Nonprofit">Nonprofit</option>
-            </select>
-          </div>
-
-          <div className="form-group">
-            <label>Mail Date</label>
-            <input
-              type="date"
-              value={form.mailDate}
-              onChange={e =>
-                updateField('mailDate', e.target.value)
-              }
-            />
-          </div>
-
-          <div className="form-group">
-            <label>Job ID</label>
-            <input
-              type="text"
-              value={form.jobId}
-              onChange={e =>
-                updateField('jobId', e.target.value)
-              }
-              placeholder="Enter job ID"
-            />
-          </div>
-        </div>
+    {/* Job title */}
+    <div className="job-info-grid job-info-grid-four">
+      <div className="form-group full-width">
+        <label>Job Description / Title</label>
+        <input
+          type="text"
+          value={form.title}
+          onChange={e => updateField('title', e.target.value)}
+          placeholder="Enter job description"
+        />
       </div>
 
-      <div className="wizard-section">
-        <div className="wizard-section-heading">
-          <div>
-            <h3>Mailing Information</h3>
-            <p>Identify the companies and permits associated with this job.</p>
-          </div>
-        </div>
+      <CreateSelect
+        label="Products"
+        value={form.product}
+        options={products}
+        onChange={value => updateField('product', value)}
+        createPath="/permits/product?tab=products"
+        placeholder="Select Product"
+        getOptionLabel={item => item.name}
+        returnType="product"
+        returnData={form}
+      />
 
-        <div className="wizard-form-grid three-columns">
-          <CreateSelect
-            label="Permit Holder"
-            value={form.permitHolder}
-            options={permitHolders}
-            onChange={value =>
-              updateField('permitHolder', value)
-            }
-            createPath="/permits/permit?tab=permit-owner"
-            placeholder="Select Permit Holder"
-            getOptionLabel={item =>
-              item.companyName || item.name
-            }
-            returnType="permitHolder"
-            returnData={form}
-          />
-
-          <CreateSelect
-            label="Mail Owner"
-            value={form.mailOwner}
-            options={mailOwners}
-            onChange={value =>
-              updateField('mailOwner', value)
-            }
-            createPath="/permits/owner?tab=mail-owners"
-            placeholder="Select Mail Owner"
-            getOptionLabel={item =>
-              item.mailOwnerName ||
-              item.companyName ||
-              item.name
-            }
-            returnType="mailOwner"
-            returnData={form}
-          />
-
-          <CreateSelect
-            label="Mail Service Provider"
-            value={form.mailProvider}
-            options={mailProviders}
-            onChange={value =>
-              updateField('mailProvider', value)
-            }
-            createPath="/permits/provider?tab=mail-providers"
-            placeholder="Select Mail Service Provider"
-            getOptionLabel={item =>
-              item.companyName || item.name
-            }
-            returnType="mailProvider"
-            returnData={form}
-          />
-        </div>
+      <div className="form-group">
+        <label>Mail Class</label>
+        <select
+          value={form.mailClass}
+          onChange={e => updateField('mailClass', e.target.value)}
+        >
+          <option value="">Mail Class</option>
+          <option value="First-Class">First-Class</option>
+          <option value="Standard">Standard</option>
+          <option value="Nonprofit">Nonprofit</option>
+        </select>
       </div>
 
-      <div className="wizard-section">
-        <div className="wizard-section-heading">
-          <div>
-            <h3>Entry & Shipping</h3>
-            <p>Configure where and how the mailing will enter the postal system.</p>
-          </div>
-        </div>
-
-        <div className="wizard-form-grid">
-          <div className="form-group">
-            <label>Drop Shipping Company</label>
-            <input
-              type="text"
-              value={form.dropShipCompany}
-              onChange={e =>
-                updateField('dropShipCompany', e.target.value)
-              }
-              placeholder="Name of Drop Shipper"
-            />
-          </div>
-
-          <div className="form-group">
-            <label>Post Office of Entry</label>
-            <select
-              value={form.entryLocation}
-              onChange={e =>
-                updateField('entryLocation', e.target.value)
-              }
-            >
-              <option value="">Select Post Office</option>
-              <option value="Local">Local Post Office</option>
-              <option value="SCF">SCF</option>
-              <option value="NDC">NDC</option>
-              <option value="DDU">DDU</option>
-              <option value="Other">Other</option>
-            </select>
-          </div>
-
-          <div className="form-group">
-            <label>Pallet Size</label>
-            <select
-              value={form.palletSize}
-              onChange={e =>
-                updateField('palletSize', e.target.value)
-              }
-            >
-              <option value="Regular">Regular</option>
-              <option value="Mini">Mini</option>
-              <option value="Half">Half</option>
-              <option value="Other">Other</option>
-            </select>
-          </div>
-
-          <div className="form-group" >
-            <label>Tray Type</label>
-            <select
-              value={form.trayType}
-              onChange={e =>
-                updateField('trayType', e.target.value)
-              }
-            >
-              <option value="Auto">Auto</option>
-              <option value="MM">MM</option>
-              <option value="EE">EE</option>
-              <option value="1-foot">1-foot</option>
-              <option value="2-foot">2-foot</option>
-              <option value="Flat">Flat</option>
-            </select>
-          </div>
-        </div>
+      <div className="form-group">
+        <label>Mail Date</label>
+        <input
+          type="date"
+          value={form.mailDate}
+          onChange={e => updateField('mailDate', e.target.value)}
+        />
       </div>
-    </>
-  );
+
+      <div className="form-group">
+        <label>Job ID</label>
+        <input
+          type="text"
+          value={form.jobId}
+          onChange={e => updateField('jobId', e.target.value)}
+          placeholder="Enter job ID"
+        />
+      </div>
+    </div>
+
+    {/* Permit and mailing companies */}
+    <div className="job-info-grid job-info-grid-three">
+      <CreateSelect
+        label="Permit Holder"
+        value={form.permitHolder}
+        options={permitHolders}
+        onChange={value => updateField('permitHolder', value)}
+        createPath="/permits/permit?tab=permit-owner"
+        placeholder="Select Permit"
+        getOptionLabel={item => item.companyName || item.name}
+        returnType="permitHolder"
+        returnData={form}
+      />
+
+      <CreateSelect
+        label="Mail Owner"
+        value={form.mailOwner}
+        options={mailOwners}
+        onChange={value => updateField('mailOwner', value)}
+        createPath="/permits/owner?tab=mail-owners"
+        placeholder="Select Owner"
+        getOptionLabel={item =>
+          item.mailOwnerName || item.companyName || item.name
+        }
+        returnType="mailOwner"
+        returnData={form}
+      />
+
+      <CreateSelect
+        label="Mail Service Provider"
+        value={form.mailProvider}
+        options={mailProviders}
+        onChange={value => updateField('mailProvider', value)}
+        createPath="/permits/provider?tab=mail-providers"
+        placeholder="Select Provider"
+        getOptionLabel={item => item.companyName || item.name}
+        returnType="mailProvider"
+        returnData={form}
+      />
+    </div>
+
+    {/* Entry and shipping */}
+    {/* Drop Shipping and Entry Location */}
+<div className="job-info-grid job-info-grid-shipping">
+  <div className="form-group">
+    <label>Drop Shipping</label>
+    <input
+      type="text"
+      value={form.dropShipCompany}
+      onChange={e => updateField('dropShipCompany', e.target.value)}
+      placeholder="Drop Ship Company"
+    />
+  </div>
+
+<div className="form-group" id="job-entry-location">
+  <label>Post Office Entry Location</label>
+
+  <FacilitySearchSelect
+    facilities={normalizedFacilities}
+    value={form.entryLocation}
+    onChange={(facility) => {
+      updateField('entryLocation', facility);
+    }}
+  />
+</div>
+</div>
+
+{/* Pallet and Tray */}
+<div className="job-info-grid job-info-grid-four">
+  <div className="form-group">
+    <label>Pallet Size</label>
+    <select
+      value={form.palletSize}
+      onChange={e => updateField('palletSize', e.target.value)}
+    > <option value="Small">Small</option>
+      <option value="Regular">Regular</option>
+     
+      <option value="Tall">Tall</option>
+      
+    </select>
+  </div>
+
+  <div className="form-group">
+    <label>Tray Type</label>
+    <select
+      value={form.trayType}
+      onChange={e => updateField('trayType', e.target.value)}
+    >
+      <option value="Auto">Auto</option>
+        <option value="EMM">EMM</option>
+      <option value="MM">MM</option>
+    
+
+    </select>
+  </div>
+</div>
+
+{/* Mailing options */}
+<div className="job-mailing-options">
+  {[
+    ['growthIncentiveCredit', 'Growth Incentive Credit Redemption'],
+    ['ballotMail', 'Ballot Mail'],
+    ['politicalMail', 'Political Mail'],
+    ['imBarcode', 'IM Barcode'],
+    ['unevenThickness', 'Uneven Thickness']
+  ].map(([field, label]) => (
+    <label className="job-option-checkbox" key={field}>
+      <input
+        type="checkbox"
+        checked={!!form[field]}
+        onChange={e => updateField(field, e.target.checked)}
+      />
+      <span>{label}</span>
+    </label>
+  ))}
+</div>
+{/* Promotions and Add-Ons */}
+<div className="job-promotions-section">
+
+  <div className="job-promotion-row">
+
+    <div className="job-promotion-select">
+      <label htmlFor="promotion">Promotions</label>
+
+      <select
+        id="promotion"
+        value={form.promotion}
+        onChange={e => updateField('promotion', e.target.value)}
+      >
+        <option value="">None</option>
+        <option value="Integrated Technology">
+          Integrated Technology
+        </option>
+        <option value="Tactile, Sensory & Interactive">
+          Tactile, Sensory & Interactive
+        </option>
+        <option value="Continuous Contact">
+          Continuous Contact
+        </option>
+        <option value="First-Class Mail Advertising">
+          First-Class Mail Advertising
+        </option>
+        <option value="Catalog Insights">
+          Catalog Insights
+        </option>
+      </select>
+    </div>
+
+<div className="job-addons">
+  <label className="job-addons-heading">Add-Ons</label>
+
+  <div className="job-addons-options">
+    <label className="job-option-checkbox">
+      <input
+        type="checkbox"
+        checked={form.informedDelivery}
+        onChange={e =>
+          updateField('informedDelivery', e.target.checked)
+        }
+      />
+      <span>Informed Delivery</span>
+    </label>
+
+    <label className="job-option-checkbox">
+      <input
+        type="checkbox"
+        checked={form.sustainability}
+        onChange={e =>
+          updateField('sustainability', e.target.checked)
+        }
+      />
+      <span>Sustainability</span>
+    </label>
+  </div>
+</div>
+
+  </div>
+
+</div>
+
+{/* Advanced Options */}
+<div className="job-advanced-section">
+
+  <button
+    type="button"
+    className="job-advanced-toggle"
+    onClick={() =>
+      setShowAdvancedOptions(prev => !prev)
+    }
+    aria-expanded={showAdvancedOptions}
+  >
+    <span>Advanced Options</span>
+
+    <span className={`job-advanced-arrow ${
+      showAdvancedOptions ? 'expanded' : ''
+    }`}>
+      ▼
+    </span>
+  </button>
+
+  {showAdvancedOptions && (
+    <div className="job-advanced-content">
+      {/* Advanced job settings will go here */}
+      <p>Additional job configuration options.</p>
+    </div>
+  )}
+
+</div>
+   
+
+  </div>
+);
+ 
 
   // --------------------------------
   // STEP 2: LISTS & MAPPING
@@ -646,201 +660,8 @@ const goBack = () => {
       </button>
     </div>
   )}
-
-
 </div>
-
 <hr />
-<div className="job-list-section">
-  <h3 style={{fontWeight:'600'}}>Suppression List</h3>
-  <p>Upload addresses that should be excluded from this mailing.</p>
-
-  {suppressionFiles.length > 0 && (
-    <div className="csv-file-card">
-      <div className="csv-file-header">
-        <div>
-          <strong>Suppression List</strong>
-          <span>
-            {suppressionFiles[0].records.length} total addresses
-          </span>
-          <small>
-            Files: {suppressionFiles[0].fileNames.join(', ')}
-          </small>
-        </div>
-
-        <button
-          type="button"
-          className="suppression-secondary-button"
-        onClick={() => {
-  setEditingSuppression(prev => {
-    const next = !prev;
-
-    if (!next) {
-      setTimeout(() => scrollToList('suppression'), 100);
-    }
-
-    return next;
-  });
-}}
-        >
-          {editingSuppression ? 'Done Editing' : 'Edit Addresses'}
-        </button>
-      </div>
-
-      {editingSuppression && (
-        <AddressListEditor
-          records={suppressionFiles[0].records}
-          onChange={records =>
-            updateFileRecords(
-              setSuppressionFiles,
-              suppressionFiles[0].id,
-              records
-            )
-          }
-        />
-      )}
-    </div>
-  )}
-
-  {(showSuppressionImport || suppressionFiles.length === 0) && (
-    <div className="suppression-import-panel"   ref={suppressionImportRef}>
-      <CsvSeedMapper
-        listName="Suppression List"
-        onImport={handleSuppressionImport}
-        isEdit={false}
-      />
-
-      {suppressionFiles.length > 0 && (
-        <button
-          type="button"
-          className="suppression-secondary-button"
-        onClick={() => {
-  setShowSuppressionImport(true);
-  setTimeout(() => scrollToList('suppression'), 100);
-}}
-        >
-          Close import
-        </button>
-      )}
-    </div>
-  )}
-
-  {!showSuppressionImport && suppressionFiles.length > 0 && (
-    <div className="suppression-toolbar">
-      <button
-        type="button"
-        className="suppression-secondary-button"
-       onClick={() => {
-  setShowSuppressionImport(true);
-  setPendingScroll('suppression');
-}}
-      >
-        <Upload size={16} />
-        Import another CSV
-      </button>
-    </div>
-  )}
-
-  <p>
-    {getAllRecords(suppressionFiles).length} addresses in suppression list
-  </p>
-</div>
-
-<div className="job-list-section">
-  <h3>Seed List</h3>
-  <p>Upload addresses used for seed mailings and testing.</p>
-
-  {seedFiles.length > 0 && (
-    <div className="csv-file-card">
-      <div className="csv-file-header">
-        <div>
-          <strong>Seed List</strong>
-          <span>
-            {seedFiles[0].records.length} total addresses
-          </span>
-          <small>
-            Files: {seedFiles[0].fileNames.join(', ')}
-          </small>
-        </div>
-
-        <button
-          type="button"
-          className="suppression-secondary-button"
-         onClick={() => {
-  setEditingSeed(prev => {
-    const next = !prev;
-
-    if (!next) {
-      setTimeout(() => scrollToList('seed'), 100);
-    }
-
-    return next;
-  });
-}}
-        >
-          {editingSeed ? 'Done Editing' : 'Edit Addresses'}
-        </button>
-      </div>
-
-      {editingSeed && (
-        <AddressListEditor
-          records={seedFiles[0].records}
-          onChange={records =>
-            updateFileRecords(
-              setSeedFiles,
-              seedFiles[0].id,
-              records
-            )
-          }
-        />
-      )}
-    </div>
-  )}
-
-  {(showSeedImport || seedFiles.length === 0) && (
-    <div className="suppression-import-panel"   ref={seedImportRef}>
-      <CsvSeedMapper
-        listName="Seed List"
-        onImport={handleSeedImport}
-        isEdit={false}
-      />
-
-      {seedFiles.length > 0 && (
-        <button
-          type="button"
-          className="suppression-secondary-button"
-          onClick={() => {
-  setShowSeedImport(true);
-  setTimeout(() => scrollToList('seed'), 100);
-}}
-        >
-          Close import
-        </button>
-      )}
-    </div>
-  )}
-
-  {!showSeedImport && seedFiles.length > 0 && (
-    <div className="suppression-toolbar">
-      <button
-        type="button"
-        className="suppression-secondary-button"
-      onClick={() => {
-  setShowSeedImport(true);
-  setPendingScroll('seed');
-}}
-      >
-        <Upload size={16} />
-        Import another CSV
-      </button>
-    </div>
-  )}
-
-  <p>
-    {getAllRecords(seedFiles).length} addresses in seed list
-  </p>
-</div>
-
     </div>
   );
 
@@ -899,7 +720,17 @@ const goBack = () => {
         </div>
         <div className="wizard-review-row">
           <span>Entry Location</span>
-          <strong>{form.entryLocation || 'Not selected'}</strong>
+       <strong>
+  {form.entryLocation
+    ? (
+        form.entryLocation.facilityName ||
+        form.entryLocation.name ||
+        form.entryLocation.label ||
+        form.entryLocation.displayName ||
+        'Facility selected'
+      )
+    : 'Not selected'}
+</strong>
         </div>
       </div>
 
@@ -926,19 +757,16 @@ const goBack = () => {
   };
 
   return (
-    <div className="job-wizard" ref={wizardTopRef}>
+    <div className="job-wizard" ref={wizardTopRef} >
 
-      <div className="wizard-header">
+      <div className="wizard-header" >
         <div>
           <span className="wizard-eyebrow">JOB MANAGEMENT</span>
           <h2>Create New Job</h2>
           <p>Follow the steps below to set up your mailing job.</p>
         </div>
 
-        <span className="wizard-draft-status">
-          <span className="draft-dot"></span>
-          New Job
-        </span>
+        
       </div>
 
       {/* PROGRESS STEPPER */}
@@ -977,7 +805,7 @@ const goBack = () => {
 
       <div className="wizard-content">
 
-        <div className="wizard-content-header">
+        {/* <div className="wizard-content-header">
           <div>
             <span className="wizard-step-label">
               STEP {currentStep + 1} OF {STEPS.length}
@@ -985,7 +813,7 @@ const goBack = () => {
             <h3>{STEPS[currentStep].title}</h3>
             <p>{STEPS[currentStep].description}</p>
           </div>
-        </div>
+        </div> */}
 
         {renderCurrentStep()}
 
@@ -1036,480 +864,6 @@ const goBack = () => {
 };
 
 export default NewJob;
-
-
-
-
-// import React, { useEffect, useState } from 'react';
-// import { useLocation, useNavigate } from 'react-router-dom';
-// import { useAuth } from '../../context/AuthContext';
-// import api from '../../Helpers/Api';
-// import './Newjob.css';
-// import CreateSelect from '../../Helpers/CreateSelect';
-
-// const NewJob = () => {
-
-//   const location = useLocation();
-//   const navigate = useNavigate();
-
-//   const [form, setForm] = useState({
-//     title: '',
-//     product: '',
-//     mailClass: '',
-//     mailDate: '',
-//     jobId: '',
-//     permitHolder: '',
-//     mailOwner: '',
-//     mailProvider: '',
-//     dropShipCompany: '',
-//     entryLocation: '',
-//     palletSize: 'Regular',
-//     trayType: 'Auto'
-//   });
-
-//   const [products, setProducts] = useState([]);
-//   const [permitHolders, setPermitHolders] = useState([]);
-//   const [mailOwners, setMailOwners] = useState([]);
-//   const [mailProviders, setMailProviders] = useState([]);
-
-//   const updateField = (field, value) => {
-//     setForm(prev => ({
-//       ...prev,
-//       [field]: value
-//     }));
-//   };
-
-// const {user} = useAuth()
-//   const loadPermitData = async () => {
-//   try {
-//     const companyId = user?.company?._id;
-
-//     if (!companyId) return;
-
-//     const [
-//       permitHoldersRes,
-//       mailOwnersRes,
-//       mailProvidersRes
-//     ] = await Promise.all([
-//       api.post('/permits/getpermitholders', {
-//         id: companyId
-//       }),
-
-//       api.post('/permits/getmailowners', {
-//         id: companyId
-//       }),
-
-//       api.post('/permits/getmailproviders', {
-//         id: companyId
-//       })
-//     ]);
-
-//     setPermitHolders(permitHoldersRes.data || []);
-//     setMailOwners(mailOwnersRes.data || []);
-//     setMailProviders(mailProvidersRes.data || []);
-
-//   } catch (error) {
-//     console.error('Error loading permit data:', error);
-//   }
-// };
-
-
-// useEffect(() => {
-//   if (user?.company?._id) {
-//     loadPermitData();
-//   }
-// }, [user?.company?._id]);
-//   /*
-//    * Handle something coming back from one of the
-//    * existing Create pages.
-//    */
-//   useEffect(() => {
-//     const state = location.state;
-
-//     if (!state?.createdItem && !state?.returnData) return;
-
-//     const created = state.createdItem;
-
-//     if (created && !created.item?._id) {
-//       console.error('Created item is missing its ID:', created.item);
-//       return;
-//     }
-
-//     setForm(prev => ({
-//       ...prev,
-//       ...(state.returnData || {}),
-//       ...(created ? { [created.type]: created.item._id } : {}),
-//     }));
-
-//     if (created) {
-//       const { type, item } = created;
-
-//       const addUnique = (prev) => [
-//         ...prev.filter(existing => existing._id !== item._id),
-//         item,
-//       ];
-
-//       switch (type) {
-//         case 'mailOwner':
-//           setMailOwners(addUnique);
-//           break;
-
-//         case 'product':
-//           setProducts(addUnique);
-//           break;
-
-//         case 'permitHolder':
-//           setPermitHolders(addUnique);
-//           break;
-
-//         case 'mailProvider':
-//           setMailProviders(addUnique);
-//           break;
-
-//         default:
-//           break;
-//       }
-//     }
-
-//     navigate(location.pathname, {
-//       replace: true,
-//       state: null
-//     });
-
-//   }, [location.state, location.pathname, navigate]);
-
-//   return (
-//     <div className="job-details">
-
-//       <div className="job-details-card">
-
-//         <div className="job-details-header">
-//           <div>
-//             <h3>New Job</h3>
-//             <p>Enter the details for this mailing job.</p>
-//           </div>
-//         </div>
-
-//         {/* -------------------------------- */}
-//         {/* JOB INFORMATION */}
-//         {/* -------------------------------- */}
-
-//         <div className="form-section">
-//           <div className="form-row">
-
-//             <div className="form-group full-width">
-//               <label>Job Description / Title</label>
-
-//               <input
-//                 type="text"
-//                 value={form.title}
-//                 onChange={(e) =>
-//                   updateField('title', e.target.value)
-//                 }
-//                 placeholder="Enter job description"
-//               />
-//             </div>
-
-//           </div>
-
-
-//           <div className="form-row">
-
-//             <CreateSelect
-//               label="Product"
-//               value={form.product}
-//               options={products}
-//               onChange={(value) =>
-//                 updateField('product', value)
-//               }
-//               createPath="/permits/product?tab=products"
-//               placeholder="Select Product"
-//               getOptionLabel={(item) => item.name}
-//               returnType="product"
-//               returnData={form}
-//             />
-
-
-//             <div className="form-group">
-
-//               <label>Mail Class</label>
-
-//               <select
-//                 value={form.mailClass}
-//                 onChange={(e) =>
-//                   updateField('mailClass', e.target.value)
-//                 }
-//               >
-//                 <option value="">Select Mail Class</option>
-//                 <option value="First-Class">First-Class</option>
-//                 <option value="Standard">Standard</option>
-//                 <option value="Nonprofit">Nonprofit</option>
-//               </select>
-
-//             </div>
-
-
-//             <div className="form-group">
-
-//               <label>Mail Date</label>
-
-//               <input
-//                 type="date"
-//                 value={form.mailDate}
-//                 onChange={(e) =>
-//                   updateField('mailDate', e.target.value)
-//                 }
-//               />
-
-//             </div>
-
-
-//             <div className="form-group">
-
-//               <label>Job ID</label>
-
-//               <input
-//                 type="text"
-//                 value={form.jobId}
-//                 onChange={(e) =>
-//                   updateField('jobId', e.target.value)
-//                 }
-//                 placeholder="Job ID"
-//               />
-
-//             </div>
-
-//           </div>
-
-//         </div>
-
-
-//         {/* -------------------------------- */}
-//         {/* PERMIT / MAILING PARTIES */}
-//         {/* -------------------------------- */}
-
-//       <div className="form-section mailing-section" >
-
-//           <div className="form-section-title">
-//             Mailing Information
-//           </div>
-
-//           <div className="form-row" style={{gridTemplateColumns:'repeat(3, minmax(0, 1fr))'}}>
-
-//             <CreateSelect
-//               label="Permit Holder"
-//               value={form.permitHolder}
-//               options={permitHolders}
-//               onChange={(value) =>
-//                 updateField('permitHolder', value)
-//               }
-//               createPath="/permits/permit?tab=permit-owner"
-//               placeholder="Select Permit Holder"
-//               getOptionLabel={(item) =>
-//                 item.companyName || item.name
-//               }
-//               returnType="permitHolder"
-//               returnData={form}
-//             />
-
-
-//             <CreateSelect
-//               label="Mail Owner"
-//               value={form.mailOwner}
-//               options={mailOwners}
-//               onChange={(value) =>
-//                 updateField('mailOwner', value)
-//               }
-//               createPath="/permits/owner?tab=mail-owners"
-//               placeholder="Select Mail Owner"
-//               getOptionLabel={(item) =>
-//                 item.mailOwnerName ||
-//                 item.companyName ||
-//                 item.name
-//               }
-//               returnType="mailOwner"
-//               returnData={form}
-//             />
-
-
-//             <CreateSelect
-//               label="Mail Service Provider"
-//               value={form.mailProvider}
-//               options={mailProviders}
-//               onChange={(value) =>
-//                 updateField('mailProvider', value)
-//               }
-//               createPath="/permits/provider?tab=mail-providers"
-//               placeholder="Select Mail Service Provider"
-//               getOptionLabel={(item) =>
-//                 item.companyName || item.name
-//               }
-//               returnType="mailProvider"
-//               returnData={form}
-//             />
-
-//           </div>
-
-//         </div>
-
-
-//         {/* -------------------------------- */}
-//         {/* ENTRY / SHIPPING */}
-//         {/* -------------------------------- */}
-
-//         <div className="form-section">
-
-//           <div className="form-section-title">
-//             Entry & Shipping
-//           </div>
-
-//           <div className="form-row">
-
-//             <div className="form-group">
-
-//               <label>Drop Shipping</label>
-
-//               <input
-//                 type="text"
-//                 value={form.dropShipCompanybId}
-//                 onChange={(e) =>
-//                   updateField('dropShipCompany', e.target.value)
-//                 }
-//                 placeholder="Name of Drop Shipper"
-//               />
-
-//             </div>
-
-
-//             <div className="form-group">
-
-//               <label>Post Office of Entry</label>
-
-//               <select
-//                 value={form.entryLocation}
-//                 onChange={(e) =>
-//                   updateField(
-//                     'entryLocation',
-//                     e.target.value
-//                   )
-//                 }
-//               >
-//                 <option value="">
-//                   Select Post Office
-//                 </option>
-
-//                 <option value="Local">
-//                   Local Post Office
-//                 </option>
-
-//                 <option value="SCF">
-//                   SCF
-//                 </option>
-
-//                 <option value="NDC">
-//                   NDC
-//                 </option>
-
-//                 <option value="DDU">
-//                   DDU
-//                 </option>
-
-//                 <option value="Other">
-//                   Other
-//                 </option>
-
-//               </select>
-
-//             </div>
-
-
-//             <div className="form-group">
-
-//               <label>Pallet Size</label>
-
-//               <select
-//                 value={form.palletSize}
-//                 onChange={(e) =>
-//                   updateField(
-//                     'palletSize',
-//                     e.target.value
-//                   )
-//                 }
-//               >
-//                 <option value="Regular">
-//                   Regular
-//                 </option>
-
-//                 <option value="Mini">
-//                   Mini
-//                 </option>
-
-//                 <option value="Half">
-//                   Half
-//                 </option>
-
-//                 <option value="Other">
-//                   Other
-//                 </option>
-
-//               </select>
-
-//             </div>
-
-
-//             <div className="form-group">
-
-//               <label>Tray Type</label>
-
-//               <select
-//                 value={form.trayType}
-//                 onChange={(e) =>
-//                   updateField(
-//                     'trayType',
-//                     e.target.value
-//                   )
-//                 }
-//               >
-//                 <option value="Auto">
-//                   Auto
-//                 </option>
-
-//                 <option value="MM">
-//                   MM
-//                 </option>
-
-//                 <option value="EE">
-//                   EE
-//                 </option>
-
-//                 <option value="1-foot">
-//                   1-foot
-//                 </option>
-
-//                 <option value="2-foot">
-//                   2-foot
-//                 </option>
-
-//                 <option value="Flat">
-//                   Flat
-//                 </option>
-
-//               </select>
-
-//             </div>
-
-//           </div>
-
-//         </div>
-
-//       </div>
-
-//     </div>
-//   );
-// };
-
-// export default NewJob;
-
 
 
 
